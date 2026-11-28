@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { planMissingCategories } from "../../src/catalog/import";
-import { checkImageUrl, fetchImage, isPrivateAddress } from "../../src/catalog/import_image";
+import {
+  checkImageUrl,
+  fetchImage,
+  isPrivateAddress,
+  sniffImageType,
+} from "../../src/catalog/import_image";
+
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]);
+const WEBP = new TextEncoder().encode("RIFF\x00\x00\x00\x00WEBPVP8 ");
 
 const cats = [
   { id: "dairy", name: "Dairy", parentId: null },
@@ -64,10 +73,29 @@ describe("fetchImage", () => {
   it("returns the image as base64", async () => {
     const out = await fetchImage(
       "https://cdn.example.com/a.jpg",
-      respond(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg; charset=x" } }),
+      respond(JPEG, { headers: { "content-type": "image/jpeg; charset=x" } }),
       publicDns,
     );
-    expect(out).toEqual({ contentType: "image/jpeg", data: Buffer.from([1, 2, 3]).toString("base64") });
+    expect(out).toEqual({ contentType: "image/jpeg", data: Buffer.from(JPEG).toString("base64") });
+  });
+
+  it("accepts images a CDN labels octet-stream, typed by their bytes", async () => {
+    for (const [bytes, type] of [[PNG, "image/png"], [WEBP, "image/webp"]] as const) {
+      const out = await fetchImage(
+        "https://bucket.example.com/a",
+        respond(bytes, { headers: { "content-type": "binary/octet-stream" } }),
+        publicDns,
+      );
+      expect(out.contentType).toBe(type);
+    }
+  });
+
+  it("refuses a page labelled as an image or octet-stream", async () => {
+    for (const ct of ["image/png", "application/octet-stream"]) {
+      await expect(
+        fetchImage("https://cdn.example.com/a", respond("<html>", { headers: { "content-type": ct } }), publicDns),
+      ).rejects.toThrow("Not an image");
+    }
   });
 
   it("refuses hosts that resolve to private addresses", async () => {
@@ -98,13 +126,32 @@ describe("fetchImage", () => {
     ).rejects.toThrow("answered 403");
   });
 
-  it("refuses bodies over 5 MB", async () => {
+  it("takes a 6 MB photo and refuses bodies over 10 MB", async () => {
+    const six = new Uint8Array(6 * 1024 * 1024);
+    six.set(JPEG);
+    const ok = await fetchImage(
+      "https://cdn.example.com/a.jpg",
+      respond(six, { headers: { "content-type": "image/jpeg" } }),
+      publicDns,
+    );
+    expect(ok.contentType).toBe("image/jpeg");
     await expect(
       fetchImage(
         "https://cdn.example.com/a.jpg",
-        respond(new Uint8Array(5 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } }),
+        respond(new Uint8Array(10 * 1024 * 1024 + 1), { headers: { "content-type": "image/png" } }),
         publicDns,
       ),
-    ).rejects.toThrow("over 5 MB");
+    ).rejects.toThrow("over 10 MB");
+  });
+});
+
+describe("sniffImageType", () => {
+  it("knows the common formats and nothing else", () => {
+    expect(sniffImageType(JPEG)).toBe("image/jpeg");
+    expect(sniffImageType(PNG)).toBe("image/png");
+    expect(sniffImageType(WEBP)).toBe("image/webp");
+    expect(sniffImageType(new TextEncoder().encode("GIF89a..."))).toBe("image/gif");
+    expect(sniffImageType(new TextEncoder().encode("\x00\x00\x00\x1cftypavif"))).toBe("image/avif");
+    expect(sniffImageType(new TextEncoder().encode("<!doctype html>"))).toBeNull();
   });
 });
