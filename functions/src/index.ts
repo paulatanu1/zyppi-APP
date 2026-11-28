@@ -71,6 +71,7 @@ export {
   reconcileRefunds,
 } from "./payments/refunds";
 export { adminImportProducts } from "./catalog/import";
+export { adminImportImage } from "./catalog/import_image";
 export {
   adminSaveHomeSection,
   adminReorderHomeSections,
