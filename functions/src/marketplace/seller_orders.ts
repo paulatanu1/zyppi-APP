@@ -19,7 +19,7 @@ import { updateOrderStatus } from "../admin/orders";
 import { PAYU_SECRETS } from "../payments/payu";
 import { logger } from "firebase-functions";
 import { marketplaceConfigFrom } from "./ranking";
-import { WHOLE_ORDER, dropSellers } from "../orders/partial_cancel";
+import { WHOLE_ORDER, dropSellers, lineKey } from "../orders/partial_cancel";
 
 /**
  * A marketplace seller's side of an order (docs/MARKETPLACE.md → Seller
@@ -116,6 +116,73 @@ export const sellerRejectOrder = onCall({ secrets: PAYU_SECRETS }, async (reques
     () => ({
       [`sellerStatus.${me.sellerId}`]: "rejected",
       [`sellerIssues.${me.sellerId}`]: { note: `Rejected: ${label}`, at: FieldValue.serverTimestamp(), by: me.uid },
+      sellersPending: false,
+      sellerAcceptDeadline: null,
+    }),
+  );
+  return { ok: true, partial: false, refund: res.refund ?? null };
+});
+
+/**
+ * Design "Out of stock while packing B". Request: {orderId, lines:
+ * [{productId, variantId}]}. After accepting, the shop finds some items
+ * aren't on the shelf: those lines leave the order and the customer gets
+ * their money back (partial_cancel.ts → dropSellers with lines; online →
+ * PayU refund, COD → less to collect). The rest of the order goes on. If
+ * nothing at all would be left, the whole order is cancelled and refunded.
+ * Only before the rider has picked up.
+ */
+export const sellerItemsMissing = onCall({ secrets: PAYU_SECRETS }, async (request) => {
+  const me = await requireSeller(request);
+  const orderId = orderIdOf(request.data?.orderId);
+  const raw = Array.isArray(request.data?.lines) ? (request.data.lines as unknown[]).slice(0, 50) : [];
+  const keys = new Set<string>();
+  for (const l of raw) {
+    const r = (l ?? {}) as Record<string, unknown>;
+    if (typeof r.productId !== "string" || typeof r.variantId !== "string") continue;
+    if (!/^[\w-]{1,128}$/.test(r.productId) || !/^[\w-]{1,128}$/.test(r.variantId)) continue;
+    keys.add(lineKey({ productId: r.productId, variantId: r.variantId }));
+  }
+  if (!keys.size) throw new HttpsError("invalid-argument", "Pick the missing items");
+  const guard = (d: Record<string, unknown>) => {
+    const status = (d.sellerStatus ?? {}) as Record<string, string>;
+    if (!(me.sellerId in status)) throw new HttpsError("permission-denied", "NOT_YOUR_ORDER");
+    if (d.status === "cancelled") throw new HttpsError("failed-precondition", "ORDER_CANCELLED");
+    if (status[me.sellerId] !== "accepted") throw new HttpsError("failed-precondition", "NOT_PACKING");
+    const mine = ((d.items ?? []) as { sellerId?: string; productId: string; variantId: string }[]).filter(
+      (i) => i.sellerId === me.sellerId,
+    );
+    if (![...keys].every((k) => mine.some((i) => lineKey(i) === k))) {
+      throw new HttpsError("invalid-argument", "NOT_YOUR_ITEMS");
+    }
+  };
+  const actor = { ...SELLER_CANCEL_ACTOR, uid: `seller:${me.sellerId}` };
+  try {
+    const dropped = await dropSellers(actor, orderId, [me.sellerId], {
+      reason: "Out of stock at the shop",
+      statusLabel: "rejected",
+      guard,
+      issueBy: me.uid,
+      lines: keys,
+    });
+    return { ok: true, partial: true, valuePaise: dropped.valuePaise, refund: dropped.refund };
+  } catch (e) {
+    if (!(e instanceof HttpsError && e.message === WHOLE_ORDER)) throw e;
+  }
+  // Nothing would be left (or the order can't be split): cancel and refund it all.
+  const items = (((await db.collection(ORDERS).doc(orderId).get()).get("items") ?? []) as { productId: string; variantId: string }[]);
+  if (!items.every((i) => keys.has(lineKey(i)))) {
+    // Splitting isn't possible for this order (e.g. a replacement): staff decide.
+    throw new HttpsError("failed-precondition", "CALL_SUPPORT");
+  }
+  const res = await updateOrderStatus(
+    actor,
+    { orderId, status: "cancelled", reason: "Seller out of stock after accepting" },
+    undefined,
+    guard,
+    () => ({
+      [`sellerStatus.${me.sellerId}`]: "rejected",
+      [`sellerIssues.${me.sellerId}`]: { note: "Out of stock after accepting", at: FieldValue.serverTimestamp(), by: me.uid },
       sellersPending: false,
       sellerAcceptDeadline: null,
     }),

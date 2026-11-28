@@ -263,3 +263,65 @@ export const sellerAdjustStock = onCall(async (request) => {
     request.data ?? {},
   );
 });
+
+/** What a seller asked to sell an approved product at (one pack size). */
+export interface ListingDraft {
+  variantId: string;
+  sellerPricePaise: number | null;
+  stock: number | null;
+}
+
+/**
+ * Design "After you submit B": a seller priced (and stocked) a product when
+ * requesting it, so it goes on sale the moment catalog staff approve it.
+ * Best effort per pack size: one that fails (above MRP, plan limit) is
+ * left for the seller to price in the app, and never blocks the approval.
+ * Returns how many packs went on sale.
+ */
+export async function listOnApproval(
+  sellerId: string,
+  productId: string,
+  drafts: ListingDraft[],
+  byUid: string,
+): Promise<{ listed: number; problems: string[] }> {
+  const seller = await db.collection(SELLERS).doc(sellerId).get();
+  if (!seller.exists || seller.get("model") !== "subscription") return { listed: 0, problems: [] };
+  const areaId = seller.get("serviceAreaId") as string;
+  const shopStock = seller.get("fulfilment") === "seller_shop";
+  const now = new Date();
+  let listed = 0;
+  const problems: string[] = [];
+  for (const d of drafts) {
+    if (d.sellerPricePaise == null) continue;
+    const t = { sellerId, areaId, productId, variantId: d.variantId };
+    try {
+      // Counted after the transaction, which may run more than once.
+      const isActive = await db.runTransaction(async (tx) => {
+        let active = true;
+        try {
+          await assertListingLimit(tx, seller.get("planId"), sellerId);
+        } catch {
+          active = false; // over the plan's limit: priced, but off
+        }
+        await writeListing(tx, t, { sellerPricePaise: d.sellerPricePaise!, isActive: active }, { uid: byUid, kind: "seller", reason: null }, now);
+        return active;
+      });
+      if (isActive) listed++;
+      else problems.push(`${d.variantId}: plan limit`);
+    } catch (e) {
+      problems.push(`${d.variantId}: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
+      continue;
+    }
+    if (shopStock && d.stock != null) {
+      try {
+        await adjustStock(
+          { uid: byUid, email: null, seller: { sellerId, storeId: sellerStoreId(sellerId) } },
+          { items: [{ productId, variantId: d.variantId, mode: "set", value: d.stock }], reason: "count", note: "Set when requesting the product" },
+        );
+      } catch (e) {
+        problems.push(`${d.variantId} stock: ${e instanceof Error ? e.message : String(e)}`.slice(0, 200));
+      }
+    }
+  }
+  return { listed, problems };
+}

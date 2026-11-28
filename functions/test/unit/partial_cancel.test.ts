@@ -1,6 +1,6 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
-import { planSellerDrop } from "../../src/orders/partial_cancel";
+import { lineKey, planSellerDrop } from "../../src/orders/partial_cancel";
 import { AUTO_REFUND_AFTER_MS, autoRefundDue } from "../../src/payments/refunds";
 
 const item = (sellerId: string, pricePaise: number, quantity = 1) => ({
@@ -34,6 +34,46 @@ function order(over: Record<string, unknown> = {}) {
     ...over,
   };
 }
+
+describe("planSellerDrop with lines (item ran out while packing)", () => {
+  /** s1 sells two lines (₹100 + ₹50), s2 one (₹300 × 2... see order()). */
+  const two = () =>
+    order({
+      items: [item("s1", 10000), { ...item("s1", 5000), productId: "p-s1b", variantId: "v-s1b", name: "Eggs" }, item("s2", 15000, 2)],
+      allocations: [
+        { storeId: "st1", sellerId: "s1", productId: "p-s1", variantId: "v-s1", quantity: 1 },
+        { storeId: "st1", sellerId: "s1", productId: "p-s1b", variantId: "v-s1b", quantity: 1 },
+        { storeId: "st2", sellerId: "s2", productId: "p-s2", variantId: "v-s2", quantity: 2 },
+      ],
+      itemTotalPaise: 45000,
+    });
+
+  it("drops just that line; the seller's stop stays for the rest", () => {
+    const plan = planSellerDrop(two(), ["s1"], new Set([lineKey({ productId: "p-s1b", variantId: "v-s1b" })]))!;
+    expect(plan.dropped.map((i) => i.name)).toEqual(["Eggs"]);
+    expect(plan.kept).toHaveLength(2);
+    expect(plan.droppedStops).toEqual([]);
+    expect(plan.droppedAllocations).toEqual([{ storeId: "st1", sellerId: "s1", productId: "p-s1b", variantId: "v-s1b", quantity: 1 }]);
+    expect(plan.keptAllocations).toHaveLength(2);
+    expect(plan.itemPaise).toBe(5000);
+    expect(plan.discountSharePaise).toBe(444); // ₹40 × 50/450, rounded down
+    expect(plan.refundPaise).toBe(4556);
+  });
+
+  it("dropping all of a seller's lines also drops their stop", () => {
+    const keys = new Set(["p-s1|v-s1", "p-s1b|v-s1b"]);
+    expect(planSellerDrop(two(), ["s1"], keys)!.droppedStops).toEqual(["st1"]);
+  });
+
+  it("is null when the line isn't theirs or nothing would be left", () => {
+    expect(planSellerDrop(two(), ["s1"], new Set(["p-s2|v-s2"]))).toBeNull();
+    expect(planSellerDrop(order({ items: [item("s1", 10000)], allocations: [{ storeId: "st1", sellerId: "s1", productId: "p-s1", variantId: "v-s1", quantity: 1 }] }), ["s1"], new Set(["p-s1|v-s1"]))).toBeNull();
+  });
+
+  it("without lines it is the whole-seller drop as before", () => {
+    expect(planSellerDrop(two(), ["s1"])!.dropped).toHaveLength(2);
+  });
+});
 
 describe("planSellerDrop (audit S5)", () => {
   it("drops only that seller's lines and refunds them minus their coupon share", () => {
