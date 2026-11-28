@@ -185,6 +185,24 @@ describe("importProducts", () => {
     expect(doc.variants.find((v: { label: string }) => v.label === "100 g").pricePaise).toBe(5000);
   });
 
+  it("creates missing categories and keeps purchase prices out of the product", async () => {
+    const out = await importProducts(
+      riya,
+      [
+        { row: 2, key: "soap", name: "Bath Soap", category: "Personal Care", subcategory: "Bath & Handwash", variant: "1 pc", pricePaise: 4000, mrpPaise: 4500, costPaise: 3500 },
+        { row: 3, key: "soap", variant: "4 pcs", pricePaise: 15000, mrpPaise: 16000 },
+        { row: 4, name: "Milk Powder", category: "dairy", subcategory: "Milk Powder", variant: "500 g", pricePaise: 20000, costPaise: 19000 },
+      ],
+      { createMissingCategories: true },
+    );
+    expect(out).toMatchObject({ created: 2, failedRows: 0 });
+    expect(out.createdCategories).toEqual(["Personal Care", "Personal Care › Bath & Handwash", "Dairy › Milk Powder"]);
+    const soap = (await db.doc(`products/${out.results[0].productId}`).get()).data()!;
+    expect(soap.variants[0]).not.toHaveProperty("costPaise");
+    const costs = (await db.doc(`productCosts/${out.results[0].productId}`).get()).data()!;
+    expect(costs.variants).toEqual({ [soap.variants[0].id]: 3500 });
+  });
+
   it("caps the request size", async () => {
     await expect(importProducts(riya, [])).rejects.toThrow("Send 1–300 rows");
   });

@@ -95,6 +95,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Purchase (cost) prices from the bulk import, per variant id. Kept
+    // out of the public products docs; written only by adminImportProducts.
+    match /productCosts/{id} {
+      allow read: if hasRole(['catalog', 'finance']);
+      allow write: if false;
+    }
+
     match /products/{id} {
       allow read: if true;
       allow write: if false;
