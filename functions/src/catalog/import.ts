@@ -100,31 +100,26 @@ export function planMissingCategories(cats: CategoryRow[], rows: ImportRow[]) {
   return { top, subs };
 }
 
-/** Creates the planned categories; returns their "Parent › Child" labels. */
-async function createMissingCategories(actor: Actor, cats: CategoryRow[], rows: ImportRow[]) {
+/** Id of a category the import may create (replaced by the real id before writing). */
+const NEW_PREFIX = "new:";
+
+/**
+ * Placeholder rows for the planned categories, so the rows can be checked
+ * as if they existed. Nothing is created until a product passes every check.
+ */
+function virtualCategories(cats: CategoryRow[], rows: ImportRow[]): CategoryRow[] {
   const { top, subs } = planMissingCategories(cats, rows);
-  const created: string[] = [];
-  for (const name of top) {
-    try {
-      const { id } = await saveCategory(actor, { name });
-      cats.push({ id, name, parentId: null });
-      created.push(name);
-    } catch {
-      // Left missing: its rows fail with "Unknown category".
-    }
-  }
+  const out: CategoryRow[] = top.map((name) => ({
+    id: `${NEW_PREFIX}${name.toLowerCase()}`,
+    name,
+    parentId: null,
+  }));
   for (const s of subs) {
-    const parent = findCategory(cats, s.parent, null);
+    const parent = findCategory([...cats, ...out], s.parent, null);
     if (!parent) continue;
-    try {
-      const { id } = await saveCategory(actor, { name: s.name, parentId: parent.id });
-      cats.push({ id, name: s.name, parentId: parent.id });
-      created.push(`${parent.name} › ${s.name}`);
-    } catch {
-      // Left missing: its rows fail with "Unknown sub-category".
-    }
+    out.push({ id: `${NEW_PREFIX}${parent.id}|${s.name.toLowerCase()}`, name: s.name, parentId: parent.id });
   }
-  return created;
+  return out;
 }
 
 function findCategory(cats: CategoryRow[], ref: string, parentId: string | null) {
@@ -145,10 +140,9 @@ export async function importProducts(actor: Actor, rows: unknown, options: Impor
     throw new HttpsError("invalid-argument", `Send 1–${MAX_IMPORT_ROWS} rows per request`);
   }
   const input = rows as ImportRow[];
-  const cats = await loadCategories();
-  const createdCategories = options.createMissingCategories
-    ? await createMissingCategories(actor, cats, input)
-    : [];
+  const real = await loadCategories();
+  const virtual = options.createMissingCategories ? virtualCategories(real, input) : [];
+  const cats = [...real, ...virtual];
 
   // Group rows into products.
   const groups = new Map<string, ImportRow[]>();
@@ -167,6 +161,7 @@ export async function importProducts(actor: Actor, rows: unknown, options: Impor
     doc: Record<string, unknown>;
     before?: Record<string, unknown>;
     costs: Record<string, number>;
+    rows: number[];
   }[] = [];
 
   for (const [key, group] of groups) {
@@ -212,10 +207,10 @@ export async function importProducts(actor: Actor, rows: unknown, options: Impor
       continue;
     }
     const variants = variantRows.map((r) => ({
-        label: text(r.variant),
-        pricePaise: Number(r.pricePaise),
-        mrpPaise: Number(r.mrpPaise ?? r.pricePaise),
-      }));
+      label: text(r.variant),
+      pricePaise: Number(r.pricePaise),
+      mrpPaise: Number(r.mrpPaise ?? r.pricePaise),
+    }));
 
     const product: ProductInput = {
       name: text(pick("name")) || ((before?.name as string) ?? ""),
@@ -246,9 +241,50 @@ export async function importProducts(actor: Actor, rows: unknown, options: Impor
         if (r.costPaise != null) costs[merged[i].id] = r.costPaise;
       });
     }
-    writes.push({ id, doc: productDoc(product, merged), before, costs });
-    group.forEach((r) =>
-      results.push({ row: r.row, status: before ? "updated" : "created", productId: id }),
+    writes.push({ id, doc: productDoc(product, merged), before, costs, rows: group.map((r) => r.row) });
+  }
+
+  // Create only the planned categories that a passing product uses (parents
+  // first), then point those products at the real ids. A product whose
+  // category couldn't be created fails with the reason.
+  const used = new Set(
+    writes.flatMap((w) => [w.doc.categoryId as string, w.doc.subcategoryId as string | null]),
+  );
+  const realId = new Map<string, string>();
+  const creationError = new Map<string, string>();
+  const createdCategories: string[] = [];
+  for (const v of virtual) {
+    if (!used.has(v.id)) continue;
+    const parentId = v.parentId?.startsWith(NEW_PREFIX) ? realId.get(v.parentId) : v.parentId;
+    if (v.parentId && !parentId) {
+      creationError.set(v.id, creationError.get(v.parentId) ?? "Its category couldn’t be created");
+      continue;
+    }
+    try {
+      const { id } = await saveCategory(actor, { name: v.name, parentId });
+      realId.set(v.id, id);
+      const parent = cats.find((c) => c.id === v.parentId);
+      createdCategories.push(parent ? `${parent.name} › ${v.name}` : v.name);
+    } catch (e) {
+      creationError.set(v.id, `Couldn’t create category “${v.name}”: ${(e as Error).message}`);
+    }
+  }
+  for (let i = writes.length - 1; i >= 0; i--) {
+    const w = writes[i];
+    const catId = w.doc.categoryId as string;
+    const subId = w.doc.subcategoryId as string | null;
+    const error = creationError.get(catId) ?? (subId ? creationError.get(subId) : undefined);
+    if (error) {
+      w.rows.forEach((row) => results.push({ row, status: "error", message: error }));
+      writes.splice(i, 1);
+      continue;
+    }
+    if (realId.has(catId)) w.doc.categoryId = realId.get(catId);
+    if (subId && realId.has(subId)) w.doc.subcategoryId = realId.get(subId);
+  }
+  for (const w of writes) {
+    w.rows.forEach((row) =>
+      results.push({ row, status: w.before ? "updated" : "created", productId: w.id }),
     );
   }
 
