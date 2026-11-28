@@ -70,24 +70,38 @@ export interface DropPlan {
   walletPaise: number;
 }
 
+/** "productId|variantId": one order line of a seller. */
+export const lineKey = (l: { productId: string; variantId: string }) => `${l.productId}|${l.variantId}`;
+
 /**
  * The drop of `sellerIds`' lines from `order`, or null when it can't be a
  * partial drop (nothing would be left, nothing of theirs is in it, or an
  * old order without allocations): cancel the whole order then. Pure.
+ *
+ * With `lines` (lineKey values), only those lines of the sellers go (an
+ * item ran out while packing); a seller's pickup stop goes only when none
+ * of their lines is left.
  */
-export function planSellerDrop(order: Record<string, unknown>, sellerIds: readonly string[]): DropPlan | null {
+export function planSellerDrop(
+  order: Record<string, unknown>,
+  sellerIds: readonly string[],
+  lines?: ReadonlySet<string>,
+): DropPlan | null {
   const drop = new Set(sellerIds);
+  const goes = (l: { sellerId?: string | null; productId: string; variantId: string }) =>
+    l.sellerId != null && drop.has(l.sellerId) && (!lines || lines.has(lineKey(l)));
   const items = (order.items ?? []) as Item[];
-  const dropped = items.filter((i) => drop.has(i.sellerId));
-  const kept = items.filter((i) => !drop.has(i.sellerId));
+  const dropped = items.filter(goes);
+  const kept = items.filter((i) => !goes(i));
   const allocations = (order.allocations ?? []) as Allocation[];
-  const droppedAllocations = allocations.filter((a) => a.sellerId != null && drop.has(a.sellerId));
+  const droppedAllocations = allocations.filter(goes);
   if (!dropped.length || !kept.length || !droppedAllocations.length) return null;
   if (typeof order.replacementOf === "string") return null; // a claim paid it: keep it simple
 
+  const stillSelling = new Set(kept.map((i) => i.sellerId));
   const pickups = (order.pickups ?? {}) as Stops;
   const droppedStops = Object.entries(pickups)
-    .filter(([, s]) => s?.sellerId != null && drop.has(s.sellerId))
+    .filter(([, s]) => s?.sellerId != null && drop.has(s.sellerId) && !stillSelling.has(s.sellerId))
     .map(([id]) => id);
 
   const itemTotal = (order.itemTotalPaise as number | undefined) ?? items.reduce((a, i) => a + i.pricePaise * i.quantity, 0);
@@ -113,7 +127,7 @@ export function planSellerDrop(order: Record<string, unknown>, sellerIds: readon
     dropped,
     kept,
     droppedAllocations,
-    keptAllocations: allocations.filter((a) => !(a.sellerId != null && drop.has(a.sellerId))),
+    keptAllocations: allocations.filter((a) => !goes(a)),
     droppedStops,
     itemPaise,
     discountSharePaise,
@@ -149,6 +163,8 @@ export async function dropSellers(
     statusLabel: "rejected" | "expired";
     guard?: (order: Record<string, unknown>) => void;
     issueBy: string;
+    /** Only these lines (lineKey); the seller stays on the order if any of theirs is left. */
+    lines?: ReadonlySet<string>;
   },
   payu: PayURefunds = payURefunds,
 ): Promise<DropResult> {
@@ -160,7 +176,7 @@ export async function dropSellers(
     const d = snap.data()!;
     opts.guard?.(d);
     if (d.status !== "placed") throw new HttpsError("failed-precondition", WHOLE_ORDER);
-    const plan = planSellerDrop(d, sellerIds);
+    const plan = planSellerDrop(d, sellerIds, opts.lines);
     if (!plan) throw new HttpsError("failed-precondition", WHOLE_ORDER);
     sellerName = plan.dropped[0]?.sellerName ?? sellerName;
 
@@ -170,8 +186,11 @@ export async function dropSellers(
     const pickups = (d.pickups ?? {}) as Stops;
     const keptStops: Stops = Object.fromEntries(Object.entries(pickups).filter(([id]) => !plan.droppedStops.includes(id)));
     const keptStores = new Set(plan.keptAllocations.map((a) => a.storeId));
+    // Sellers with lines left stay on the order (a partial line drop).
+    const leftWith = new Set(plan.kept.map((i) => i.sellerId));
+    const gone = sellerIds.filter((id) => !leftWith.has(id));
     const status = { ...((d.sellerStatus ?? {}) as Record<string, string>) };
-    for (const id of sellerIds) status[id] = opts.statusLabel;
+    for (const id of gone) status[id] = opts.statusLabel;
     const stillPending = Object.values(status).some((s) => s === "pending");
     const summary = sellerSummary(plan.kept);
     const now = Timestamp.now();
@@ -203,9 +222,24 @@ export async function dropSellers(
       updatedAt: FieldValue.serverTimestamp(),
     };
     for (const id of plan.droppedStops) update[`pickups.${id}`] = FieldValue.delete();
+    // A partial line drop: the rider's list at a stop that stays loses them.
+    if (opts.lines) {
+      const sellers = new Set(sellerIds);
+      for (const [id, stop] of Object.entries(keptStops)) {
+        if (stop?.sellerId == null || !sellers.has(stop.sellerId)) continue;
+        const items = (stop.items ?? []) as { productId: string; variantId: string }[];
+        const left = items.filter((i) => !opts.lines!.has(lineKey(i)));
+        if (left.length !== items.length) update[`pickups.${id}.items`] = left;
+      }
+    }
     for (const id of sellerIds) {
-      update[`sellerStatus.${id}`] = opts.statusLabel;
       update[`sellerIssues.${id}`] = { note: opts.reason.slice(0, 300), at: now, by: opts.issueBy };
+      if (!gone.includes(id)) {
+        // Some of their lines are left: they still pack the rest.
+        tx.set(db.collection(SELLERS).doc(id), { stats: { itemsMissing: FieldValue.increment(1) } }, { merge: true });
+        continue;
+      }
+      update[`sellerStatus.${id}`] = opts.statusLabel;
       // The order isn't cancelled, so settlement won't count it: count it here.
       tx.set(db.collection(SELLERS).doc(id), { stats: { cancelled: FieldValue.increment(1) } }, { merge: true });
     }

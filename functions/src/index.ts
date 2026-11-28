@@ -154,6 +154,7 @@ export {
 export {
   sellerAcceptOrder,
   sellerRejectOrder,
+  sellerItemsMissing,
   sellerMarkReady,
   storeConfirmPickup,
   sellerReportIssue,
