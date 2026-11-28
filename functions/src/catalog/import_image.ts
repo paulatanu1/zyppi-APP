@@ -9,12 +9,27 @@ import { requireRole } from "../shared/roles";
  * panel can compress it (WebP, ≤1000 px, as for picked files) and keep it
  * in our own Storage under catalog/products/. Browsers can't read most
  * shop CDNs (no CORS), hence this server-side proxy. Catalog staff only;
- * public https hosts only, ≤5 MB, image types only, ≤3 redirects.
+ * public https hosts only, ≤10 MB, image types only, ≤3 redirects.
+ * (10 MB → ~13.4 MB base64, well under the callable response limit.)
  */
-export const IMAGE_MAX_BYTES = 5 * 1024 * 1024;
+export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const IMAGE_TIMEOUT_MS = 10_000;
 const MAX_REDIRECTS = 3;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif", "image/avif"];
+/** Labels some CDNs (often S3) put on any file, images included. */
+const GENERIC_TYPES = ["", "application/octet-stream", "binary/octet-stream", "application/binary"];
+
+/** The image type from the file's first bytes, or null if it isn't one we take. */
+export function sniffImageType(b: Uint8Array): string | null {
+  const at = (i: number, ...bytes: number[]) => bytes.every((x, j) => b[i + j] === x);
+  const ascii = (i: number, t: string) => at(i, ...[...t].map((c) => c.charCodeAt(0)));
+  if (at(0, 0xff, 0xd8, 0xff)) return "image/jpeg";
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return "image/png";
+  if (ascii(0, "RIFF") && ascii(8, "WEBP")) return "image/webp";
+  if (ascii(0, "GIF87a") || ascii(0, "GIF89a")) return "image/gif";
+  if (ascii(4, "ftypavif") || ascii(4, "ftypavis")) return "image/avif";
+  return null;
+}
 
 /** True for loopback, private, link-local, CGNAT, multicast and reserved addresses. */
 export function isPrivateAddress(ip: string): boolean {
@@ -77,9 +92,11 @@ async function checkHost(url: URL, resolve: Resolver) {
   if (addrs.some(isPrivateAddress)) throw new HttpsError("invalid-argument", "That address isn’t allowed");
 }
 
+const TOO_BIG = `The image is over ${IMAGE_MAX_BYTES / 1024 / 1024} MB`;
+
 async function readCapped(res: Response, max: number): Promise<Buffer> {
   const declared = Number(res.headers.get("content-length") ?? 0);
-  if (declared > max) throw new HttpsError("failed-precondition", "The image is over 5 MB");
+  if (declared > max) throw new HttpsError("failed-precondition", TOO_BIG);
   const reader = res.body?.getReader();
   if (!reader) return Buffer.alloc(0);
   const chunks: Uint8Array[] = [];
@@ -90,7 +107,7 @@ async function readCapped(res: Response, max: number): Promise<Buffer> {
     size += value.byteLength;
     if (size > max) {
       await reader.cancel().catch(() => undefined);
-      throw new HttpsError("failed-precondition", "The image is over 5 MB");
+      throw new HttpsError("failed-precondition", TOO_BIG);
     }
     chunks.push(value);
   }
@@ -130,12 +147,18 @@ export async function fetchImage(
     }
     if (!res.ok) throw new HttpsError("failed-precondition", `The site answered ${res.status}`);
     const type = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-    if (!IMAGE_TYPES.includes(type)) {
-      throw new HttpsError("failed-precondition", `Not an image (${type || "unknown type"})`);
+    if (!IMAGE_TYPES.includes(type) && !GENERIC_TYPES.includes(type)) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new HttpsError("failed-precondition", `Not an image (${type})`);
     }
     const body = await readCapped(res, IMAGE_MAX_BYTES);
     if (body.length === 0) throw new HttpsError("failed-precondition", "The image is empty");
-    return { contentType: type, data: body.toString("base64") };
+    // The bytes decide: a mislabelled image is fine, a page labelled image isn't.
+    const sniffed = sniffImageType(body);
+    if (!sniffed) {
+      throw new HttpsError("failed-precondition", `Not an image (${type || "unknown type"})`);
+    }
+    return { contentType: sniffed, data: body.toString("base64") };
   }
 }
 
