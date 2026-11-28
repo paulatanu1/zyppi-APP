@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ZYPPI_SELLER, sellerCanSell } from "../../src/marketplace/offers";
-import { readProductRequest, sellerImageOk } from "../../src/marketplace/product_requests";
+import { readProductRequest, readSuggestedSubcategory, sellerImageOk } from "../../src/marketplace/product_requests";
 
 const img = (seller: string) =>
   `https://firebasestorage.googleapis.com/v0/b/zippy-app-2024.appspot.com/o/sellers%2F${seller}%2Fproducts%2Fp1.jpg?alt=media&token=x`;
@@ -26,6 +26,28 @@ describe("seller product requests", () => {
   it("lists every problem", () => {
     const { problems } = readProductRequest({ name: "x", imageUrl: img("u2"), variants: [] }, "u1");
     expect(problems).toEqual(expect.arrayContaining(["Category is required", "Add at least one variant", "Upload the photo from the app"]));
+  });
+});
+
+describe("suggested sub-category", () => {
+  const base = { name: "Hand-made Pickle", categoryId: "c1", imageUrl: img("u1"), variants: [{ label: "250 g", mrpPaise: 12000 }] };
+
+  it("tidies the name and keeps it when no sub-category is picked", () => {
+    const { input, problems } = readProductRequest({ ...base, suggestedSubcategory: "  Home-made   pickles " }, "u1");
+    expect(problems).toEqual([]);
+    expect(input.suggestedSubcategory).toBe("Home-made pickles");
+  });
+
+  it("drops the suggestion when an existing sub-category is picked", () => {
+    const { input } = readProductRequest({ ...base, subcategoryId: "s1", suggestedSubcategory: "Pickles" }, "u1");
+    expect(input.suggestedSubcategory).toBeNull();
+  });
+
+  it("checks the length and ignores blanks and non-strings", () => {
+    expect(readSuggestedSubcategory("x").problem).toMatch(/2–60/);
+    expect(readSuggestedSubcategory("a".repeat(61)).problem).toMatch(/2–60/);
+    expect(readSuggestedSubcategory("   ")).toEqual({ name: null, problem: null });
+    expect(readSuggestedSubcategory(42)).toEqual({ name: null, problem: null });
   });
 });
 

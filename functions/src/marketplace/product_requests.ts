@@ -11,6 +11,7 @@ import {
   readDetailsField,
   readGtinField,
 } from "../catalog/model";
+import { saveCategory } from "../catalog/categories";
 import { DUPLICATE_BARCODE, categoryProblem, loadCategories, productHasGtin, saveProduct } from "../catalog/products";
 import { writeAudit } from "../shared/audit";
 import { db } from "../shared/firebase";
@@ -48,6 +49,21 @@ export interface ProductRequestInput {
   product: ProductInput;
   /** The request's barcodes, for the duplicate checks and index. */
   gtins: string[];
+  /**
+   * A sub-category the seller couldn't find, under the chosen category.
+   * Catalog staff create it when they approve (adminReviewProductRequest).
+   * Null when the seller picked an existing one or none.
+   */
+  suggestedSubcategory: string | null;
+}
+
+/** A seller's sub-category suggestion: 2–60 characters, spaces collapsed. */
+export function readSuggestedSubcategory(raw: unknown): { name: string | null; problem: string | null } {
+  if (typeof raw !== "string") return { name: null, problem: null };
+  const name = raw.replace(/\s+/g, " ").trim();
+  if (!name) return { name: null, problem: null };
+  if (name.length < 2 || name.length > 60) return { name: null, problem: "Sub-category name must be 2–60 characters" };
+  return { name, problem: null };
 }
 
 export const BARCODE_PENDING = "BARCODE_PENDING";
@@ -86,10 +102,14 @@ export function readProductRequest(raw: Record<string, unknown>, sellerId: strin
   if (product.imageUrl && !sellerImageOk(product.imageUrl, sellerId)) problems.push("Upload the photo from the app");
   const productId = typeof raw.productId === "string" && /^[\w-]{1,128}$/.test(raw.productId) ? raw.productId : null;
   const gtins = [...new Set(variants.map((v) => v.gtin).filter((g): g is string => typeof g === "string"))];
-  return { input: { productId, product, gtins }, problems };
+  const suggestion = readSuggestedSubcategory(raw.suggestedSubcategory);
+  if (suggestion.problem) problems.push(suggestion.problem);
+  // A picked sub-category wins over a suggestion.
+  const suggestedSubcategory = product.subcategoryId ? null : suggestion.name;
+  return { input: { productId, product, gtins, suggestedSubcategory }, problems };
 }
 
-/** Request: {productId?, name, description, categoryId, subcategoryId?, imageUrl?, variants: [{id?, label, mrpPaise}]}. */
+/** Request: {productId?, name, description, categoryId, subcategoryId?, suggestedSubcategory?, imageUrl?, variants: [{id?, label, mrpPaise}]}. */
 export const sellerSubmitProduct = onCall(async (request) => {
   const me = await requireSeller(request);
   const { input, problems } = readProductRequest(request.data ?? {}, me.sellerId);
@@ -115,11 +135,13 @@ export const sellerSubmitProduct = onCall(async (request) => {
     productId: input.productId,
     payload: input.product,
     gtins: input.gtins,
+    suggestedSubcategory: input.suggestedSubcategory,
     status: "pending",
     submittedBy: me.uid,
     at: FieldValue.serverTimestamp(),
   });
-  if (ownProduct && me.seller.get("trustedCatalog") === true) {
+  // A new sub-category always waits for catalog staff, even for trusted sellers.
+  if (ownProduct && me.seller.get("trustedCatalog") === true && !input.suggestedSubcategory) {
     const auto: Actor = { uid: me.uid, role: "catalog", email: null };
     const r = await applyRequest(auto, ref.id, "approve", "Trusted seller (auto-approved)");
     return { requestId: ref.id, status: "approved", productId: r.productId };
@@ -164,15 +186,56 @@ async function confirmOffSource(details: ProductInput["details"], gtins: string[
   return withoutOffClaims(details ?? null);
 }
 
-async function applyRequest(actor: Actor, requestId: string, action: "approve" | "reject", reason: string) {
+export interface ReviewOptions {
+  /** Approve: create the seller's suggested sub-category (default true). */
+  createSubcategory?: boolean;
+  /** Approve: the name to create it under, when staff tidy the seller's wording. */
+  subcategoryName?: string | null;
+}
+
+/**
+ * The sub-category an approved request should use: an existing one with the
+ * suggested name under the same category, else a new one. Null when there is
+ * nothing to create.
+ */
+async function resolveSuggestedSubcategory(
+  actor: Actor,
+  payload: Record<string, unknown>,
+  suggested: unknown,
+  opts: ReviewOptions,
+): Promise<string | null> {
+  if (opts.createSubcategory === false || payload.subcategoryId) return null;
+  const override = readSuggestedSubcategory(opts.subcategoryName);
+  if (override.problem) throw new HttpsError("invalid-argument", override.problem);
+  const name = override.name ?? readSuggestedSubcategory(suggested).name;
+  const parentId = typeof payload.categoryId === "string" ? payload.categoryId : "";
+  if (!name || !parentId) return null;
+  const existing = (await loadCategories()).find(
+    (c) => c.parentId === parentId && c.name.toLowerCase() === name.toLowerCase(),
+  );
+  if (existing) return existing.id;
+  return (await saveCategory(actor, { name, parentId })).id;
+}
+
+async function applyRequest(
+  actor: Actor,
+  requestId: string,
+  action: "approve" | "reject",
+  reason: string,
+  opts: ReviewOptions = {},
+) {
   const ref = db.collection(PRODUCT_REQUESTS).doc(requestId);
   const req = await ref.get();
   if (!req.exists) throw new HttpsError("not-found", "Request not found");
   if (req.get("status") !== "pending") throw new HttpsError("failed-precondition", "Already reviewed");
   const sellerId = req.get("sellerId") as string;
   let productId = (req.get("productId") as string | null) ?? null;
+  let createdSubcategoryId: string | null = null;
   if (action === "approve") {
-    const saved = await saveProduct(actor, { ...(req.get("payload") as Record<string, unknown>), ...(productId ? { id: productId } : {}) });
+    const payload = { ...(req.get("payload") as Record<string, unknown>) };
+    createdSubcategoryId = await resolveSuggestedSubcategory(actor, payload, req.get("suggestedSubcategory"), opts);
+    if (createdSubcategoryId) payload.subcategoryId = createdSubcategoryId;
+    const saved = await saveProduct(actor, { ...payload, ...(productId ? { id: productId } : {}) });
     productId = saved.id;
     if (saved.created) {
       await db.collection("products").doc(productId).update({ createdBySeller: sellerId, updatedAt: FieldValue.serverTimestamp() });
@@ -182,6 +245,7 @@ async function applyRequest(actor: Actor, requestId: string, action: "approve" |
     status: action === "approve" ? "approved" : "rejected",
     productId,
     reviewNote: reason || null,
+    ...(createdSubcategoryId ? { subcategoryId: createdSubcategoryId } : {}),
     reviewedBy: actor.uid,
     reviewedAt: FieldValue.serverTimestamp(),
   });
@@ -189,14 +253,17 @@ async function applyRequest(actor: Actor, requestId: string, action: "approve" |
   return { productId };
 }
 
-/** Catalog staff. Request: {requestId, action: approve|reject, reason?}. */
+/** Catalog staff. Request: {requestId, action: approve|reject, reason?, createSubcategory?, subcategoryName?}. */
 export const adminReviewProductRequest = onCall(async (request) => {
   const actor = requireRole(request, ["catalog"]);
   const action = request.data?.action;
   if (action !== "approve" && action !== "reject") throw new HttpsError("invalid-argument", "Invalid action");
   const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 300) : "";
   if (action === "reject" && reason.length < 3) throw new HttpsError("invalid-argument", "Tell the seller why");
-  return applyRequest(actor, String(request.data?.requestId ?? ""), action, reason);
+  return applyRequest(actor, String(request.data?.requestId ?? ""), action, reason, {
+    createSubcategory: request.data?.createSubcategory !== false,
+    subcategoryName: typeof request.data?.subcategoryName === "string" ? request.data.subcategoryName : null,
+  });
 });
 
 /** Ops / catalog: let a seller's own products go live without review. Request: {sellerId, trusted}. */
