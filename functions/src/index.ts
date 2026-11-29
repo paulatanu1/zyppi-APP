@@ -51,7 +51,7 @@ export {
   adminPushCustomer,
   adminSetCustomerPhone,
 } from "./admin/customers";
-export { adminSaveProduct, onProductWritten } from "./catalog/products";
+export { adminDeleteProduct, adminSaveProduct, onProductWritten } from "./catalog/products";
 export { sellerLookupBarcode } from "./catalog/barcode_lookup";
 export {
   adminSaveCategory,

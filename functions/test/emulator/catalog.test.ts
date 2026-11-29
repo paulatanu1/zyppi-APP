@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { deleteCategory, reorderCategories, saveCategory } from "../../src/catalog/categories";
 import { importProducts } from "../../src/catalog/import";
 import { adjustStock } from "../../src/catalog/inventory";
-import { saveProduct } from "../../src/catalog/products";
+import { deleteProduct, saveProduct } from "../../src/catalog/products";
 import { rebuildProductOffers } from "../../src/marketplace/offers_sync";
 import { db } from "../../src/shared/firebase";
 import type { Actor } from "../../src/shared/roles";
@@ -232,5 +232,54 @@ describe("rebuildProductOffers", () => {
     await db.doc("products/p1").set({ ...product(), variants: [], areaBest: {}, rank: {} });
     await rebuildProductOffers("p1");
     expect((await db.doc("products/p1").get()).get("updatedAt")).toBeUndefined();
+  });
+});
+
+describe("deleteProduct", () => {
+  const variantsOf = async (id: string) =>
+    ((await db.doc(`products/${id}`).get()).get("variants") as { id: string }[]).map((v) => v.id);
+
+  it("deletes a product with no stock or listings, its empty rows, and bumps the sync epoch", async () => {
+    const { id } = await saveProduct(
+      riya,
+      product({ variants: [{ label: "400 g", pricePaise: 39900, mrpPaise: 39900, gtin: "03017620422003" }] }),
+    );
+    const [v1] = await variantsOf(id);
+    expect((await db.doc("barcodes/03017620422003").get()).get("productId")).toBe(id);
+    await db.doc(`inventory/${STORE_A}_${v1}`).set({ storeId: STORE_A, variantId: v1, productId: id, quantity: 0 });
+
+    await deleteProduct(riya, id);
+
+    expect((await db.doc(`products/${id}`).get()).exists).toBe(false);
+    expect((await db.doc(`inventory/${STORE_A}_${v1}`).get()).exists).toBe(false);
+    expect((await db.doc("barcodes/03017620422003").get()).exists).toBe(false);
+    expect((await db.doc("config/catalogSync").get()).get("epoch")).toBe(1);
+    expect(await audits("product.delete")).toEqual([
+      expect.objectContaining({ target: `products/${id}`, after: null }),
+    ]);
+  });
+
+  it("refuses while stock is on the shelf or awaiting pickup", async () => {
+    const { id } = await saveProduct(riya, product());
+    const [v1] = await variantsOf(id);
+    const row = db.doc(`inventory/${STORE_A}_${v1}`);
+    await row.set({ storeId: STORE_A, variantId: v1, quantity: 4 });
+    await expect(deleteProduct(riya, id)).rejects.toThrow("Still has 4 in stock");
+    await row.set({ storeId: STORE_A, variantId: v1, quantity: 0, reserved: 2 });
+    await expect(deleteProduct(riya, id)).rejects.toThrow("waiting for pickup");
+    expect((await db.doc(`products/${id}`).get()).exists).toBe(true);
+    expect((await db.doc("config/catalogSync").get()).exists).toBe(false);
+  });
+
+  it("refuses while a seller lists it", async () => {
+    const { id } = await saveProduct(riya, product());
+    const [v1] = await variantsOf(id);
+    await db.doc("listings/l1").set({ sellerId: "s1", productId: id, variantId: v1, isActive: true });
+    await expect(deleteProduct(riya, id)).rejects.toThrow("Listed by 1 seller");
+    expect((await db.doc(`products/${id}`).get()).exists).toBe(true);
+  });
+
+  it("is not-found for an unknown id", async () => {
+    await expect(deleteProduct(riya, "nope")).rejects.toThrow("Product not found");
   });
 });
