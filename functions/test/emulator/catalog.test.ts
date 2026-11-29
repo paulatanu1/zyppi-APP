@@ -6,7 +6,7 @@ import { deleteProduct, saveProduct } from "../../src/catalog/products";
 import { rebuildProductOffers } from "../../src/marketplace/offers_sync";
 import { db } from "../../src/shared/firebase";
 import type { Actor } from "../../src/shared/roles";
-import { STORE_A, resetData } from "./fixtures";
+import { STORE_A, STORE_B, resetData } from "./fixtures";
 
 const riya: Actor = { uid: "riya", role: "catalog", email: "riya@zyppi.test" };
 
@@ -264,7 +264,12 @@ describe("deleteProduct", () => {
     const [v1] = await variantsOf(id);
     const row = db.doc(`inventory/${STORE_A}_${v1}`);
     await row.set({ storeId: STORE_A, variantId: v1, quantity: 4 });
-    await expect(deleteProduct(riya, id)).rejects.toThrow("Still has 4 in stock");
+    await db.doc(`inventory/${STORE_B}_${v1}`).set({ storeId: STORE_B, variantId: v1, quantity: 6 });
+    const storeName = async (id: string) => (await db.doc(`stores/${id}`).get()).get("name");
+    await expect(deleteProduct(riya, id)).rejects.toThrow(
+      `Still has 10 in stock (${await storeName(STORE_B)} 6, ${await storeName(STORE_A)} 4)`,
+    );
+    await db.doc(`inventory/${STORE_B}_${v1}`).delete();
     await row.set({ storeId: STORE_A, variantId: v1, quantity: 0, reserved: 2 });
     await expect(deleteProduct(riya, id)).rejects.toThrow("waiting for pickup");
     expect((await db.doc(`products/${id}`).get()).exists).toBe(true);

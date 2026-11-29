@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { FieldValue } from "firebase-admin/firestore";
+import { type DocumentSnapshot, FieldValue, type Transaction } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { LISTINGS } from "../marketplace/model";
 import { rebuildProductOffers } from "../marketplace/offers_sync";
@@ -234,18 +234,18 @@ export async function deleteProduct(actor: Actor, id: string): Promise<{ ok: tru
     const gtins = [...new Set(variants.map((v) => v.gtin).filter((g): g is string => !!g))];
     const barcodeSnaps = gtins.length ? await tx.getAll(...gtins.map((g) => db.collection(BARCODES).doc(g))) : [];
 
-    const onShelf = stock.reduce((n, d) => n + Math.max(0, Number(d.get("quantity")) || 0), 0);
-    const reserved = stock.reduce((n, d) => n + Math.max(0, Number(d.get("reserved")) || 0), 0);
-    if (onShelf > 0) {
+    const onShelf = await stockByStore(tx, stock, "quantity");
+    if (onShelf.total > 0) {
       throw new HttpsError(
         "failed-precondition",
-        `Still has ${onShelf} in stock. Set its stock to 0 first, or hide it instead`,
+        `Still has ${onShelf.total} in stock (${onShelf.where}). Set it to 0 in Inventory for each store, or hide it instead`,
       );
     }
-    if (reserved > 0) {
+    const reserved = await stockByStore(tx, stock, "reserved");
+    if (reserved.total > 0) {
       throw new HttpsError(
         "failed-precondition",
-        `${reserved} sold unit(s) are waiting for pickup. Try again after delivery, or hide it instead`,
+        `${reserved.total} sold unit(s) are waiting for pickup (${reserved.where}). Try again after delivery, or hide it instead`,
       );
     }
     if (!listings.empty) {
@@ -269,6 +269,30 @@ export async function deleteProduct(actor: Actor, id: string): Promise<{ ok: tru
     );
     return { ok: true as const };
   });
+}
+
+/** Units per store ("Zyppi Chelyama Dark Store 95, The Test Shop 10"), largest first. */
+async function stockByStore(
+  tx: Transaction,
+  rows: DocumentSnapshot[],
+  field: "quantity" | "reserved",
+): Promise<{ total: number; where: string }> {
+  const byStore = new Map<string, number>();
+  for (const d of rows) {
+    const n = Math.max(0, Number(d.get(field)) || 0);
+    const store = String(d.get("storeId") ?? "");
+    if (n > 0) byStore.set(store, (byStore.get(store) ?? 0) + n);
+  }
+  const total = [...byStore.values()].reduce((a, b) => a + b, 0);
+  if (!total) return { total, where: "" };
+  const ids = [...byStore.keys()];
+  const snaps = await tx.getAll(...ids.map((id) => db.collection("stores").doc(id || "-")));
+  const name = new Map(snaps.map((s, i) => [ids[i], (s.get("name") as string | undefined) ?? (ids[i] || "unknown store")]));
+  const where = [...byStore]
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, n]) => `${name.get(id)} ${n}`)
+    .join(", ");
+  return { total, where };
 }
 
 /** Catalog → Products → Delete. Request: {id}. */
