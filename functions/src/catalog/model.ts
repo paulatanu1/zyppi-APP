@@ -173,6 +173,14 @@ export interface CategoryInput {
   borderColorHex: string | null;
 }
 
+/**
+ * Tile colours a category gets when none is given (catalog import, or an
+ * admin save without one): the app's neutral surface and line tokens.
+ * Older app builds can't parse a category without colours.
+ */
+export const DEFAULT_CATEGORY_COLOR = "FFF0EEE9";
+export const DEFAULT_CATEGORY_BORDER_COLOR = "FFE4E1DA";
+
 /** ARGB like the seed ("1A53B175"), or RGB ("53B175", treated as opaque). */
 export function normalizeColor(v: unknown): string | null {
   if (v == null || v === "") return null;

@@ -4,7 +4,14 @@ import { HttpsError, onCall } from "firebase-functions/https";
 import { writeAudit } from "../shared/audit";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
-import { CATEGORIES, PRODUCTS, isHttpsUrl, normalizeColor } from "./model";
+import {
+  CATEGORIES,
+  DEFAULT_CATEGORY_BORDER_COLOR,
+  DEFAULT_CATEGORY_COLOR,
+  PRODUCTS,
+  isHttpsUrl,
+  normalizeColor,
+} from "./model";
 import { loadCategories } from "./products";
 
 /**
@@ -52,8 +59,9 @@ export async function saveCategory(actor: Actor, raw: Record<string, unknown>) {
       name,
       parentId,
       imageUrl,
-      colorHex,
-      borderColorHex,
+      // Never null: a missing colour keeps the saved one, else the default.
+      colorHex: colorHex ?? before?.colorHex ?? DEFAULT_CATEGORY_COLOR,
+      borderColorHex: borderColorHex ?? before?.borderColorHex ?? DEFAULT_CATEGORY_BORDER_COLOR,
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: actor.uid,
     };

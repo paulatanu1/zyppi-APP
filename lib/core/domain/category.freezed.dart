@@ -16,7 +16,9 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Category {
 
- String get id; String get name; String? get image; String get colorHex; String get borderColorHex;/// Set on a sub-category (the left rail on the category page); null
+ String get id; String get name; String? get image;/// Tile colours (ARGB hex). Null when the admin/import left them unset;
+/// use [ZColors.fromHex], which falls back to a neutral tile.
+ String? get colorHex; String? get borderColorHex;/// Set on a sub-category (the left rail on the category page); null
 /// for a top-level category (Home grid, Explore).
  String? get parentId;
 /// Create a copy of Category
@@ -56,7 +58,7 @@ abstract mixin class $CategoryCopyWith<$Res>  {
   factory $CategoryCopyWith(Category value, $Res Function(Category) _then) = _$CategoryCopyWithImpl;
 @useResult
 $Res call({
- String id, String name, String? image, String colorHex, String borderColorHex, String? parentId
+ String id, String name, String? image, String? colorHex, String? borderColorHex, String? parentId
 });
 
 
@@ -73,14 +75,14 @@ class _$CategoryCopyWithImpl<$Res>
 
 /// Create a copy of Category
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? image = freezed,Object? colorHex = null,Object? borderColorHex = null,Object? parentId = freezed,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? name = null,Object? image = freezed,Object? colorHex = freezed,Object? borderColorHex = freezed,Object? parentId = freezed,}) {
   return _then(Category(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,image: freezed == image ? _self.image : image // ignore: cast_nullable_to_non_nullable
-as String?,colorHex: null == colorHex ? _self.colorHex : colorHex // ignore: cast_nullable_to_non_nullable
-as String,borderColorHex: null == borderColorHex ? _self.borderColorHex : borderColorHex // ignore: cast_nullable_to_non_nullable
-as String,parentId: freezed == parentId ? _self.parentId : parentId // ignore: cast_nullable_to_non_nullable
+as String?,colorHex: freezed == colorHex ? _self.colorHex : colorHex // ignore: cast_nullable_to_non_nullable
+as String?,borderColorHex: freezed == borderColorHex ? _self.borderColorHex : borderColorHex // ignore: cast_nullable_to_non_nullable
+as String?,parentId: freezed == parentId ? _self.parentId : parentId // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }
@@ -166,7 +168,7 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String? image,  String colorHex,  String borderColorHex,  String? parentId)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String name,  String? image,  String? colorHex,  String? borderColorHex,  String? parentId)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Category() when $default != null:
 return $default(_that.id,_that.name,_that.image,_that.colorHex,_that.borderColorHex,_that.parentId);case _:
@@ -187,7 +189,7 @@ return $default(_that.id,_that.name,_that.image,_that.colorHex,_that.borderColor
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String? image,  String colorHex,  String borderColorHex,  String? parentId)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String name,  String? image,  String? colorHex,  String? borderColorHex,  String? parentId)  $default,) {final _that = this;
 switch (_that) {
 case _Category():
 return $default(_that.id,_that.name,_that.image,_that.colorHex,_that.borderColorHex,_that.parentId);case _:
@@ -207,7 +209,7 @@ return $default(_that.id,_that.name,_that.image,_that.colorHex,_that.borderColor
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String? image,  String colorHex,  String borderColorHex,  String? parentId)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String name,  String? image,  String? colorHex,  String? borderColorHex,  String? parentId)?  $default,) {final _that = this;
 switch (_that) {
 case _Category() when $default != null:
 return $default(_that.id,_that.name,_that.image,_that.colorHex,_that.borderColorHex,_that.parentId);case _:
@@ -222,14 +224,16 @@ return $default(_that.id,_that.name,_that.image,_that.colorHex,_that.borderColor
 @JsonSerializable()
 
 class _Category implements Category {
-   _Category({required this.id, required this.name, this.image, required this.colorHex, required this.borderColorHex, this.parentId});
+   _Category({required this.id, required this.name, this.image, this.colorHex, this.borderColorHex, this.parentId});
   factory _Category.fromJson(Map<String, dynamic> json) => _$CategoryFromJson(json);
 
 @override final  String id;
 @override final  String name;
 @override final  String? image;
-@override final  String colorHex;
-@override final  String borderColorHex;
+/// Tile colours (ARGB hex). Null when the admin/import left them unset;
+/// use [ZColors.fromHex], which falls back to a neutral tile.
+@override final  String? colorHex;
+@override final  String? borderColorHex;
 /// Set on a sub-category (the left rail on the category page); null
 /// for a top-level category (Home grid, Explore).
 @override final  String? parentId;
@@ -269,7 +273,7 @@ abstract mixin class _$CategoryCopyWith<$Res> implements $CategoryCopyWith<$Res>
   factory _$CategoryCopyWith(_Category value, $Res Function(_Category) _then) = __$CategoryCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String name, String? image, String colorHex, String borderColorHex, String? parentId
+ String id, String name, String? image, String? colorHex, String? borderColorHex, String? parentId
 });
 
 
@@ -286,14 +290,14 @@ class __$CategoryCopyWithImpl<$Res>
 
 /// Create a copy of Category
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? image = freezed,Object? colorHex = null,Object? borderColorHex = null,Object? parentId = freezed,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? name = null,Object? image = freezed,Object? colorHex = freezed,Object? borderColorHex = freezed,Object? parentId = freezed,}) {
   return _then(_Category(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,name: null == name ? _self.name : name // ignore: cast_nullable_to_non_nullable
 as String,image: freezed == image ? _self.image : image // ignore: cast_nullable_to_non_nullable
-as String?,colorHex: null == colorHex ? _self.colorHex : colorHex // ignore: cast_nullable_to_non_nullable
-as String,borderColorHex: null == borderColorHex ? _self.borderColorHex : borderColorHex // ignore: cast_nullable_to_non_nullable
-as String,parentId: freezed == parentId ? _self.parentId : parentId // ignore: cast_nullable_to_non_nullable
+as String?,colorHex: freezed == colorHex ? _self.colorHex : colorHex // ignore: cast_nullable_to_non_nullable
+as String?,borderColorHex: freezed == borderColorHex ? _self.borderColorHex : borderColorHex // ignore: cast_nullable_to_non_nullable
+as String?,parentId: freezed == parentId ? _self.parentId : parentId // ignore: cast_nullable_to_non_nullable
 as String?,
   ));
 }

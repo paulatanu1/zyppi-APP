@@ -80,7 +80,15 @@ class ZColors extends ThemeExtension<ZColors> {
 
   /// Parses a data-driven colour such as a category's `colorHex`
   /// (ARGB hex, e.g. `FFF2E6D9`). Pass it through `zTileTint` for dark mode.
-  static Color fromHex(String argbHex) => Color(int.parse(argbHex, radix: 16));
+  /// Unset or malformed values (categories may have no colour) give
+  /// [fallback], a neutral tile.
+  static Color fromHex(
+    String? argbHex, {
+    Color fallback = const Color(0xFFF0EEE9),
+  }) {
+    final value = argbHex == null ? null : int.tryParse(argbHex, radix: 16);
+    return value == null ? fallback : Color(value);
+  }
 
   static const light = ZColors(
     bg: Color(0xFFF6F5F2),
