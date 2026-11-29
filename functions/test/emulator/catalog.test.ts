@@ -83,6 +83,13 @@ describe("categories", () => {
     const { id } = await saveCategory(riya, { name: "Ghee", parentId: "c1", colorHex: "53B175" });
     const doc = (await db.doc(`categories/${id}`).get()).data()!;
     expect(doc).toMatchObject({ sortOrder: 2, colorHex: "FF53B175", parentId: "c1" });
+    // No colour given (catalog import): defaults on create, kept on update.
+    const { id: plain } = await saveCategory(riya, { name: "Paneer", parentId: "c1" });
+    const plainDoc = async () => (await db.collection("categories").doc(plain).get()).data();
+    expect(await plainDoc()).toMatchObject({ colorHex: "FFF0EEE9", borderColorHex: "FFE4E1DA" });
+    await saveCategory(riya, { id: plain, name: "Paneer", parentId: "c1", colorHex: "53B175" });
+    await saveCategory(riya, { id: plain, name: "Paneer & Cheese", parentId: "c1" });
+    expect(await plainDoc()).toMatchObject({ name: "Paneer & Cheese", colorHex: "FF53B175" });
     await expect(saveCategory(riya, { name: "Deep", parentId: "s1" })).rejects.toThrow(
       "Sub-categories can’t have children",
     );
