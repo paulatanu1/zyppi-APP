@@ -12,8 +12,11 @@ abstract class Category with _$Category {
     required String id,
     required String name,
     String? image,
-    required String colorHex,
-    required String borderColorHex,
+
+    /// Tile colours (ARGB hex). Null when the admin/import left them unset;
+    /// use [ZColors.fromHex], which falls back to a neutral tile.
+    String? colorHex,
+    String? borderColorHex,
 
     /// Set on a sub-category (the left rail on the category page); null
     /// for a top-level category (Home grid, Explore).
