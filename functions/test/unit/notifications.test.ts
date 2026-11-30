@@ -24,6 +24,7 @@ const person = (over: Partial<Recipient> = {}): Recipient => ({
   ...over,
 });
 const seg = (over: Partial<Segment> = {}): Segment => ({
+  audience: "opted_in",
   serviceAreaIds: [],
   langs: [],
   behaviour: "any",
@@ -45,6 +46,15 @@ describe("toRecipient", () => {
     expect(toRecipient("u", { ...d, notifyOffers: false })).toBeNull();
     expect(toRecipient("u", { ...d, blocked: true })).toBeNull();
     expect(toRecipient("u", { ...d, fcmToken: null })).toBeNull();
+  });
+
+  it("with everyone, also takes users who didn't opt in to offers", () => {
+    const d = { fcmToken: "t", lang: "hi" };
+    expect(toRecipient("u", d)).toBeNull();
+    expect(toRecipient("u", d, true)).toMatchObject({ uid: "u", lang: "hi" });
+    expect(toRecipient("u", { ...d, notifyOffers: false }, true)).not.toBeNull();
+    expect(toRecipient("u", { ...d, blocked: true }, true)).toBeNull();
+    expect(toRecipient("u", { ...d, fcmToken: null }, true)).toBeNull();
   });
 
   it("defaults unknown languages to English and missing counters to zero", () => {
@@ -97,6 +107,12 @@ describe("validateCampaign", () => {
     expect(() => validateSegment({ behaviour: "inactive_days" })).toThrow(/days/);
     expect(validateSegment({ behaviour: "never_ordered", value: 9 }).value).toBeNull();
     expect(validateSegment({ langs: ["bn", "xx", "bn"] }).langs).toEqual(["bn"]);
+  });
+
+  it("reads the audience, defaulting to opted-in", () => {
+    expect(validateSegment({}).audience).toBe("opted_in");
+    expect(validateSegment({ audience: "nope" }).audience).toBe("opted_in");
+    expect(validateSegment({ audience: "everyone" }).audience).toBe("everyone");
   });
 });
 
