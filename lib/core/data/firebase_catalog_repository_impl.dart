@@ -3,6 +3,7 @@ import 'package:zippy/core/data/catalog_repository.dart';
 import 'package:zippy/core/data/catalog_store.dart';
 import 'package:zippy/core/domain/category.dart';
 import 'package:zippy/core/domain/product.dart';
+import 'package:zippy/core/firebase/report_error.dart';
 
 /// Live Firestore catalog (`categories`, `products`), selected by
 /// `catalogRepositoryProvider` when Env.dataSource == 'firebase'. Product
@@ -47,17 +48,23 @@ class FirebaseCatalogRepository implements CatalogRepository {
         .orderBy('sortOrder')
         .get();
 
-    return snap.docs.map((doc) {
-      final data = doc.data();
-      return Category.fromJson({
-        'id': doc.id,
-        'name': data['name'],
-        'image': data['imageUrl'],
-        'colorHex': data['colorHex'],
-        'borderColorHex': data['borderColorHex'],
-        'parentId': data['parentId'],
-      });
-    }).toList();
+    // One malformed category is skipped (and reported), not allowed to
+    // fail Home, Explore and every category page with it.
+    return snap.docs
+        .map(
+          (doc) => _tryParse(doc, 'category', (data) {
+            return Category.fromJson({
+              'id': doc.id,
+              'name': data['name'],
+              'image': data['imageUrl'],
+              'colorHex': data['colorHex'],
+              'borderColorHex': data['borderColorHex'],
+              'parentId': data['parentId'],
+            });
+          }),
+        )
+        .nonNulls
+        .toList();
   }
 
   @override
@@ -65,7 +72,7 @@ class FirebaseCatalogRepository implements CatalogRepository {
     final store = this.store;
     if (store == null) {
       final snap = await _activeProducts.get();
-      return snap.docs.map(productFromDoc).toList();
+      return snap.docs.map(tryProductFromDoc).nonNulls.toList();
     }
     return _sorted(await _sync(store));
   }
@@ -95,7 +102,9 @@ class FirebaseCatalogRepository implements CatalogRepository {
       final int fullSyncAt;
       if (needsFull) {
         final snap = await _activeProducts.get();
-        products = {for (final doc in snap.docs) doc.id: productFromDoc(doc)};
+        products = {
+          for (final doc in snap.docs) doc.id: ?tryProductFromDoc(doc),
+        };
         cursor = _maxUpdatedAt(snap.docs, 0);
         fullSyncAt = now.millisecondsSinceEpoch;
       } else {
@@ -108,8 +117,11 @@ class FirebaseCatalogRepository implements CatalogRepository {
             .get();
         products = Map.of(cached);
         for (final doc in snap.docs) {
-          if (doc.data()['isActive'] == true) {
-            products[doc.id] = productFromDoc(doc);
+          final product = doc.data()['isActive'] == true
+              ? tryProductFromDoc(doc)
+              : null;
+          if (product != null) {
+            products[doc.id] = product;
           } else {
             products.remove(doc.id);
           }
@@ -160,7 +172,7 @@ class FirebaseCatalogRepository implements CatalogRepository {
         .where('categoryId', isEqualTo: categoryId)
         .orderBy('name')
         .get();
-    return snap.docs.map(productFromDoc).toList();
+    return snap.docs.map(tryProductFromDoc).nonNulls.toList();
   }
 
   @override
@@ -190,7 +202,8 @@ class FirebaseCatalogRepository implements CatalogRepository {
       products.addAll(
         snap.docs
             .where((d) => d.data()['isActive'] == true)
-            .map(productFromDoc),
+            .map(tryProductFromDoc)
+            .nonNulls,
       );
     }
     return products;
@@ -233,7 +246,25 @@ class FirebaseCatalogRepository implements CatalogRepository {
         .where('keywords', arrayContains: keyword)
         .limit(50)
         .get();
-    return snap.docs.map(productFromDoc).toList();
+    return snap.docs.map(tryProductFromDoc).nonNulls.toList();
+  }
+}
+
+/// [productFromDoc] for list reads: a malformed document is reported and
+/// skipped (null) so one bad product can't empty a whole screen.
+Product? tryProductFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) =>
+    _tryParse(doc, 'product', (_) => productFromDoc(doc));
+
+T? _tryParse<T>(
+  DocumentSnapshot<Map<String, dynamic>> doc,
+  String kind,
+  T Function(Map<String, dynamic> data) parse,
+) {
+  try {
+    return parse(doc.data() ?? const {});
+  } catch (e, st) {
+    reportNonFatal(e, st, reason: 'malformed $kind ${doc.id}');
+    return null;
   }
 }
 

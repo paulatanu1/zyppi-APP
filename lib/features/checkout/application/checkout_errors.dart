@@ -9,11 +9,8 @@ import 'package:zippy/core/widgets/z_commerce.dart';
 /// unrecognised falls back to a generic message rather than a raw
 /// exception dump.
 String friendlyOrderError(Object error) {
-  final message = switch (error) {
-    FirebaseFunctionsException(:final message) => message ?? '',
-    PaymentException(:final message) => message,
-    _ => '',
-  };
+  final message = _messageOf(error);
+  if (message == 'PRICE_CHANGED') return 'errorPriceChanged'.tr();
 
   final outOfStock = RegExp(r'Insufficient stock for (.+)').firstMatch(message);
   if (outOfStock != null) {
@@ -22,6 +19,15 @@ String friendlyOrderError(Object error) {
   final unavailable = RegExp(r'Product unavailable: (.+)').firstMatch(message);
   if (unavailable != null) {
     return 'errorProductUnavailable'.tr(args: [unavailable.group(1)!]);
+  }
+  // functions/src/orders/quote.ts: MAX_QTY_PER_ITEM / MAX_UNITS_PER_ORDER.
+  final perItem = RegExp(r'MAX_PER_ITEM:(\d+):(.+)').firstMatch(message);
+  if (perItem != null) {
+    return 'errorMaxPerItem'.tr(args: [perItem.group(1)!, perItem.group(2)!]);
+  }
+  final perOrder = RegExp(r'MAX_UNITS_PER_ORDER:(\d+)').firstMatch(message);
+  if (perOrder != null) {
+    return 'cartMaxPerOrder'.tr(args: [perOrder.group(1)!]);
   }
   final minOrder = RegExp(r'MIN_ORDER_NOT_MET:(\d+)').firstMatch(message);
   if (minOrder != null) {
@@ -73,3 +79,13 @@ String friendlyOrderError(Object error) {
   if (coupon != null) return coupon.tr();
   return 'errorOrderFailed'.tr();
 }
+
+String _messageOf(Object error) => switch (error) {
+  FirebaseFunctionsException(:final message) => message ?? '',
+  PaymentException(:final message) => message,
+  _ => '',
+};
+
+/// The server's total differed from the bill shown (functions/src/orders/
+/// place_order.ts PRICE_CHANGED): nothing was charged.
+bool isPriceChanged(Object error) => _messageOf(error) == 'PRICE_CHANGED';

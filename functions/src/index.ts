@@ -49,8 +49,9 @@ export {
   adminGetCustomerAuth,
   adminSetCustomerBlocked,
   adminPushCustomer,
+  adminSetCustomerPhone,
 } from "./admin/customers";
-export { adminSaveProduct, onProductWritten } from "./catalog/products";
+export { adminDeleteProduct, adminSaveProduct, onProductWritten } from "./catalog/products";
 export { sellerLookupBarcode } from "./catalog/barcode_lookup";
 export {
   adminSaveCategory,
@@ -70,6 +71,7 @@ export {
   reconcileRefunds,
 } from "./payments/refunds";
 export { adminImportProducts } from "./catalog/import";
+export { adminImportImage } from "./catalog/import_image";
 export {
   adminSaveHomeSection,
   adminReorderHomeSections,
@@ -153,6 +155,7 @@ export {
 export {
   sellerAcceptOrder,
   sellerRejectOrder,
+  sellerItemsMissing,
   sellerMarkReady,
   storeConfirmPickup,
   sellerReportIssue,

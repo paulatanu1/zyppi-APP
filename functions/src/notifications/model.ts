@@ -7,8 +7,9 @@ import { tokensOf } from "./tokens";
  * (`notificationTemplates/{id}`). Pure helpers: validation, who a segment
  * matches, and which language's copy a user gets.
  *
- * Marketing pushes only ever go to customers who opted in
+ * By default marketing pushes only go to customers who opted in
  * (`users.notifyOffers == true`, Account → Notifications in the app).
+ * A segment with `audience: "everyone"` also reaches customers who didn't.
  */
 export const CAMPAIGNS = "campaigns";
 export const TEMPLATES = "notificationTemplates";
@@ -26,6 +27,8 @@ export const BEHAVIOURS = [
   "min_spent",
 ] as const;
 export type Behaviour = (typeof BEHAVIOURS)[number];
+export const AUDIENCES = ["opted_in", "everyone"] as const;
+export type Audience = (typeof AUDIENCES)[number];
 
 export type CampaignStatus = "draft" | "scheduled" | "sending" | "sent" | "failed" | "cancelled";
 
@@ -35,6 +38,8 @@ export interface Copy {
 }
 
 export interface Segment {
+  /** "opted_in" = only notifyOffers == true; "everyone" = any user with a device. */
+  audience: Audience;
   /** Empty = every area. */
   serviceAreaIds: string[];
   /** Empty = every language. */
@@ -75,9 +80,12 @@ export function isLang(v: unknown): v is Lang {
   return typeof v === "string" && (LANGS as readonly string[]).includes(v);
 }
 
-/** Reads a users/{uid} doc; null when it can't receive a marketing push. */
-export function toRecipient(uid: string, d: Record<string, unknown>): Recipient | null {
-  if (d.notifyOffers !== true || d.blocked === true) return null;
+/**
+ * Reads a users/{uid} doc; null when it can't receive a marketing push.
+ * [everyone] skips the offers opt-in check (blocked users are still skipped).
+ */
+export function toRecipient(uid: string, d: Record<string, unknown>, everyone = false): Recipient | null {
+  if ((!everyone && d.notifyOffers !== true) || d.blocked === true) return null;
   const tokens = tokensOf(d);
   if (!tokens.length) return null;
   const last = d.lastOrderAt;
@@ -133,6 +141,7 @@ function validateCopy(raw: unknown, label: string, required: boolean): Copy | nu
 
 export function validateSegment(raw: unknown): Segment {
   const r = (raw ?? {}) as Record<string, unknown>;
+  const audience = AUDIENCES.find((a) => a === r.audience) ?? "opted_in";
   const behaviour = BEHAVIOURS.find((b) => b === r.behaviour) ?? "any";
   const serviceAreaIds = Array.isArray(r.serviceAreaIds)
     ? [...new Set(r.serviceAreaIds.filter((s): s is string => typeof s === "string" && !!s))]
@@ -154,7 +163,7 @@ export function validateSegment(raw: unknown): Segment {
     }
     value = v;
   }
-  return { serviceAreaIds, langs, behaviour, value };
+  return { audience, serviceAreaIds, langs, behaviour, value };
 }
 
 /** Validates the composer. Throws invalid-argument with a readable reason. */

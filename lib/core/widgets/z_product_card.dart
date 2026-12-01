@@ -32,12 +32,16 @@ class ZProductCard extends StatelessWidget {
     this.eta,
     this.heroTag,
     this.soldOut = false,
+    this.canAdd = true,
   });
 
   /// No stock where the customer shops: the photo dims and "Out of stock"
   /// replaces ADD (a stepper still shows if some is already in the cart,
   /// so it can be taken out).
   final bool soldOut;
+
+  /// False at a cart limit (see [ZAddStepper.canAdd]).
+  final bool canAdd;
 
   final String name, weight;
 
@@ -252,6 +256,7 @@ class ZProductCard extends StatelessWidget {
                             child: ZPrice(price: price!, mrp: mrp),
                           ),
                   ),
+                  const SizedBox(width: ZSpace.x1),
                   if (price != null && soldOut && quantity == 0)
                     const ZSoldOutTag()
                   else if (price != null && onAdd != null && onRemove != null)
@@ -259,7 +264,9 @@ class ZProductCard extends StatelessWidget {
                       quantity: quantity,
                       onAdd: onAdd!,
                       onRemove: onRemove!,
-                      minWidth: 76,
+                      minWidth: 64,
+                      canAdd: canAdd,
+                      dense: true,
                     ),
                 ],
               ),

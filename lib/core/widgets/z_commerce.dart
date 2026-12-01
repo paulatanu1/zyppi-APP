@@ -143,11 +143,21 @@ class ZAddStepper extends StatelessWidget {
     required this.onRemove,
     this.height = ZSize.addButton,
     this.minWidth = 84,
+    this.canAdd = true,
+    this.dense = false,
   });
 
   final int quantity;
   final VoidCallback onAdd, onRemove;
   final double height, minWidth;
+
+  /// False at a cart limit: "+" is dimmed. Tapping it still calls [onAdd],
+  /// which says why nothing was added.
+  final bool canAdd;
+
+  /// Narrower step buttons and ADD for tight spots (grid product cards),
+  /// so the price beside it keeps its room. Tap targets keep full height.
+  final bool dense;
 
   // A light tick on every change: a firmer one for the first add.
   void _add() {
@@ -180,9 +190,11 @@ class ZAddStepper extends StatelessWidget {
               onTap: _add,
               child: Container(
                 height: height,
-                constraints: const BoxConstraints(minWidth: 70),
+                constraints: BoxConstraints(minWidth: dense ? 60 : 70),
                 alignment: Alignment.center,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: EdgeInsets.symmetric(
+                  horizontal: dense ? ZSpace.x2 : 12,
+                ),
                 decoration: BoxDecoration(
                   color: z.surface,
                   borderRadius: ZRadius.all(ZRadius.control),
@@ -211,6 +223,7 @@ class ZAddStepper extends StatelessWidget {
                     onTap: _remove,
                     semantic: 'removeOne'.tr(),
                     size: height,
+                    dense: dense,
                   ),
                   AnimatedSwitcher(
                     duration: ZMotion.ui,
@@ -229,9 +242,11 @@ class ZAddStepper extends StatelessWidget {
                   ),
                   _StepBtn(
                     icon: Icons.add_rounded,
-                    onTap: _add,
+                    onTap: canAdd ? _add : onAdd,
                     semantic: 'addOne'.tr(),
                     size: height,
+                    dimmed: !canAdd,
+                    dense: dense,
                   ),
                 ],
               ),
@@ -246,11 +261,15 @@ class _StepBtn extends StatelessWidget {
     required this.onTap,
     required this.semantic,
     required this.size,
+    this.dimmed = false,
+    this.dense = false,
   });
   final IconData icon;
   final VoidCallback onTap;
   final String semantic;
   final double size;
+  final bool dimmed;
+  final bool dense;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -260,9 +279,13 @@ class _StepBtn extends StatelessWidget {
       onTap: onTap,
       radius: size / 2,
       child: SizedBox(
-        width: size - 4,
+        width: dense ? size - 10 : size - 4,
         height: size,
-        child: Icon(icon, size: 18, color: context.z.onBrand),
+        child: Icon(
+          icon,
+          size: dense ? 16 : 18,
+          color: context.z.onBrand.withValues(alpha: dimmed ? .4 : 1),
+        ),
       ),
     ),
   );

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { FieldValue } from "firebase-admin/firestore";
+import { type DocumentSnapshot, FieldValue, type Transaction } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
+import { LISTINGS } from "../marketplace/model";
 import { rebuildProductOffers } from "../marketplace/offers_sync";
 import { HttpsError, onCall } from "firebase-functions/https";
 import { writeAudit } from "../shared/audit";
@@ -20,6 +21,10 @@ import {
   readDetailsField,
   readGtinField,
 } from "./model";
+import { INVENTORY } from "./inventory";
+
+/** Bumping its epoch makes every app re-download the catalog. */
+const CATALOG_SYNC_DOC = "config/catalogSync";
 
 export interface CategoryRow {
   id: string;
@@ -200,6 +205,101 @@ export async function saveProduct(
 export const adminSaveProduct = onCall(async (request) => {
   const actor = requireRole(request, ["catalog"]);
   return saveProduct(actor, (request.data ?? {}) as Record<string, unknown>);
+});
+
+/**
+ * Deletes a product for good. Refused while stores still hold its stock
+ * (on the shelf or sold and awaiting pickup) or sellers list it: hiding
+ * (isActive = false) is the way out of the app then. Removes its empty
+ * stock rows and barcode reservations; offers go with the product
+ * (onProductWritten). Bumps config/catalogSync.epoch because a deleted doc
+ * never shows up in the apps' updatedAt delta sync.
+ */
+export async function deleteProduct(actor: Actor, id: string): Promise<{ ok: true }> {
+  const ref = db.collection(PRODUCTS).doc(id);
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) throw new HttpsError("not-found", "Product not found");
+    const before = snap.data()!;
+    const variants = ((before.variants as Variant[] | undefined) ?? []).filter((v) => v?.id);
+    const variantIds = variants.map((v) => v.id);
+
+    // Stock rows by variant (older rows have no productId).
+    const stock = [];
+    for (let i = 0; i < variantIds.length; i += 30) {
+      const q = db.collection(INVENTORY).where("variantId", "in", variantIds.slice(i, i + 30));
+      stock.push(...(await tx.get(q)).docs);
+    }
+    const listings = await tx.get(db.collection(LISTINGS).where("productId", "==", id).limit(50));
+    const gtins = [...new Set(variants.map((v) => v.gtin).filter((g): g is string => !!g))];
+    const barcodeSnaps = gtins.length ? await tx.getAll(...gtins.map((g) => db.collection(BARCODES).doc(g))) : [];
+
+    const onShelf = await stockByStore(tx, stock, "quantity");
+    if (onShelf.total > 0) {
+      throw new HttpsError(
+        "failed-precondition",
+        `Still has ${onShelf.total} in stock (${onShelf.where}). Set it to 0 in Inventory for each store, or hide it instead`,
+      );
+    }
+    const reserved = await stockByStore(tx, stock, "reserved");
+    if (reserved.total > 0) {
+      throw new HttpsError(
+        "failed-precondition",
+        `${reserved.total} sold unit(s) are waiting for pickup (${reserved.where}). Try again after delivery, or hide it instead`,
+      );
+    }
+    if (!listings.empty) {
+      const sellers = new Set(listings.docs.map((d) => d.get("sellerId"))).size;
+      throw new HttpsError(
+        "failed-precondition",
+        `Listed by ${sellers} seller(s). Hide it instead so their listings stay intact`,
+      );
+    }
+
+    tx.delete(ref);
+    stock.forEach((d) => tx.delete(d.ref));
+    barcodeSnaps.forEach((s) => {
+      if (s.get("productId") === id) tx.delete(s.ref);
+    });
+    tx.set(db.doc(CATALOG_SYNC_DOC), { epoch: FieldValue.increment(1) }, { merge: true });
+    writeAudit(
+      actor,
+      { action: "product.delete", target: `${PRODUCTS}/${id}`, before: productAuditView(before), after: null },
+      tx,
+    );
+    return { ok: true as const };
+  });
+}
+
+/** Units per store ("Zyppi Chelyama Dark Store 95, The Test Shop 10"), largest first. */
+async function stockByStore(
+  tx: Transaction,
+  rows: DocumentSnapshot[],
+  field: "quantity" | "reserved",
+): Promise<{ total: number; where: string }> {
+  const byStore = new Map<string, number>();
+  for (const d of rows) {
+    const n = Math.max(0, Number(d.get(field)) || 0);
+    const store = String(d.get("storeId") ?? "");
+    if (n > 0) byStore.set(store, (byStore.get(store) ?? 0) + n);
+  }
+  const total = [...byStore.values()].reduce((a, b) => a + b, 0);
+  if (!total) return { total, where: "" };
+  const ids = [...byStore.keys()];
+  const snaps = await tx.getAll(...ids.map((id) => db.collection("stores").doc(id || "-")));
+  const name = new Map(snaps.map((s, i) => [ids[i], (s.get("name") as string | undefined) ?? (ids[i] || "unknown store")]));
+  const where = [...byStore]
+    .sort((a, b) => b[1] - a[1])
+    .map(([id, n]) => `${name.get(id)} ${n}`)
+    .join(", ");
+  return { total, where };
+}
+
+/** Catalog → Products → Delete. Request: {id}. */
+export const adminDeleteProduct = onCall(async (request) => {
+  const id = request.data?.id;
+  if (typeof id !== "string" || !id) throw new HttpsError("invalid-argument", "Invalid id");
+  return deleteProduct(requireRole(request, ["catalog"]), id);
 });
 
 /**
