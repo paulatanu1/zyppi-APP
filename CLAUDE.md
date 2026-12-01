@@ -1,6 +1,6 @@
 # Zyppi — rules for Claude Code
 
-Zyppi is a quick-commerce grocery customer app (Flutter, FVM-pinned 3.47.x) on a Firebase backend (project `zippy-app-2024`: Auth, Firestore, Cloud Functions in `asia-south1`, Storage, FCM, Crashlytics, Analytics). The Angular admin panel is the sibling repo `../zyppi-admin`. Repo `paulatanu1/zyppi-APP`; base branch **`Development`**.
+Zyppi is a quick-commerce grocery customer app (Flutter, FVM-pinned 3.47.x) on a Firebase backend (project `zippy-app-2024`: Auth, Firestore, Cloud Functions in `asia-south1`, Storage, FCM, Crashlytics, Analytics). The Angular admin panel is the sibling repo `../../admin/zyppi-admin`. Repo `paulatanu1/zyppi-APP`; base branch **`Development`**.
 
 ## Read first
 - `docs/PLAN.md` — the approved plan. Work only on the phase named in the prompt; stop at its "Done when" checks.
