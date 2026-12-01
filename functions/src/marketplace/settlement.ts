@@ -279,15 +279,16 @@ export const adminRecordSellerPayout = onCall(async (request) =>
   recordSellerPayout(requireRole(request, ["finance"]), request.data ?? {}),
 );
 
-/** Finance records a subscription fee paid offline. Request: {sellerId, amountPaise, method, reference}. */
+/** Finance records a subscription fee paid offline. Request: {sellerId, amountPaise, method, reference?}. */
 export const adminRecordSellerFee = onCall(async (request) => {
   const actor = requireRole(request, ["finance"]);
   const d = request.data ?? {};
   const amount = Number(d.amountPaise);
   const reference = typeof d.reference === "string" ? d.reference.trim().slice(0, 60) : "";
   if (!Number.isInteger(amount) || amount <= 0) throw new HttpsError("invalid-argument", "Enter the amount received");
-  if (!["upi", "bank", "cash"].includes(d.method) || reference.length < 2) {
-    throw new HttpsError("invalid-argument", "Method and reference are required");
+  // Reference (UTR / receipt no.) is optional: cash and some UPI payments have none.
+  if (!["upi", "bank", "cash"].includes(d.method)) {
+    throw new HttpsError("invalid-argument", "Choose how the fee was paid");
   }
   const ref = db.collection(SELLERS).doc(String(d.sellerId ?? ""));
   return db.runTransaction(async (tx) => {
