@@ -256,6 +256,7 @@ class ZProductCard extends StatelessWidget {
                             child: ZPrice(price: price!, mrp: mrp),
                           ),
                   ),
+                  const SizedBox(width: ZSpace.x1),
                   if (price != null && soldOut && quantity == 0)
                     const ZSoldOutTag()
                   else if (price != null && onAdd != null && onRemove != null)
@@ -263,8 +264,9 @@ class ZProductCard extends StatelessWidget {
                       quantity: quantity,
                       onAdd: onAdd!,
                       onRemove: onRemove!,
-                      minWidth: 76,
+                      minWidth: 64,
                       canAdd: canAdd,
+                      dense: true,
                     ),
                 ],
               ),

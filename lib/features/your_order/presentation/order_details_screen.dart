@@ -97,18 +97,39 @@ class _OrderDetailsBody extends ConsumerWidget {
         order.status == OrderStatus.packed ||
         order.status == OrderStatus.outForDelivery;
 
-    Widget billRow(String label, int paise, {bool negative = false}) => Padding(
-      padding: const EdgeInsets.symmetric(vertical: ZSpace.x1),
-      child: Row(
-        children: [
-          Expanded(child: Text(label, style: text.bodyMedium)),
-          Text(
-            '${negative ? '−' : ''}${PriceTag.format(paise)}',
-            style: text.bodyMedium?.copyWith(color: negative ? z.ok : null),
-          ),
-        ],
-      ),
-    );
+    // Same look as the cart's BillDetails: muted label, bold value.
+    Widget billRow(
+      String label,
+      int paise, {
+      bool negative = false,
+      bool freeWhenZero = false,
+    }) {
+      final free = freeWhenZero && paise == 0;
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: ZSpace.x1),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                label,
+                style: text.bodyMedium!.copyWith(color: z.ink2),
+              ),
+            ),
+            const SizedBox(width: ZSpace.x3),
+            Text(
+              free
+                  ? 'free'.tr()
+                  : '${negative ? '−' : ''}${PriceTag.format(paise)}',
+              style: text.labelLarge!.copyWith(
+                color: negative || free ? z.ok : null,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
 
     return ListView(
       padding: const EdgeInsets.all(ZSpace.screen),
@@ -226,12 +247,22 @@ class _OrderDetailsBody extends ConsumerWidget {
           child: Column(
             children: [
               billRow('itemTotal'.tr(), order.itemTotalPaise),
-              billRow('deliveryFee'.tr(), order.deliveryFeePaise),
-              billRow('handlingFee'.tr(), order.handlingFeePaise),
+              billRow(
+                'deliveryFee'.tr(),
+                order.deliveryFeePaise,
+                freeWhenZero: true,
+              ),
+              billRow(
+                'handlingFee'.tr(),
+                order.handlingFeePaise,
+                freeWhenZero: true,
+              ),
               if (order.tipPaise > 0) billRow('tipLabel'.tr(), order.tipPaise),
               if (order.discountPaise > 0)
                 billRow('discount'.tr(), order.discountPaise, negative: true),
-              Divider(color: z.line),
+              const SizedBox(height: ZSpace.x2),
+              Divider(color: z.line, height: 1),
+              const SizedBox(height: ZSpace.x3),
               Row(
                 children: [
                   Expanded(
@@ -253,16 +284,45 @@ class _OrderDetailsBody extends ConsumerWidget {
                     rest,
                   ),
               ],
-              const SizedBox(height: ZSpace.x1),
+              const SizedBox(height: ZSpace.x3),
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  order.paymentMethod == codPaymentMethod
-                      ? 'payOnDelivery'.tr()
-                      : 'paidVia'.tr(
-                          args: [paymentMethodTitle(order.paymentMethod)],
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: ZSpace.x3,
+                    vertical: ZSpace.x2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: z.surface2,
+                    borderRadius: ZRadius.all(ZRadius.control),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        order.paymentMethod == codPaymentMethod
+                            ? Icons.payments_outlined
+                            : Icons.check_circle_rounded,
+                        size: 16,
+                        color: order.paymentMethod == codPaymentMethod
+                            ? z.ink2
+                            : z.ok,
+                      ),
+                      const SizedBox(width: ZSpace.x2),
+                      Flexible(
+                        child: Text(
+                          order.paymentMethod == codPaymentMethod
+                              ? 'payOnDelivery'.tr()
+                              : 'paidVia'.tr(
+                                  args: [
+                                    paymentMethodTitle(order.paymentMethod),
+                                  ],
+                                ),
+                          style: text.labelMedium!.copyWith(color: z.ink2),
                         ),
-                  style: text.bodySmall,
+                      ),
+                    ],
+                  ),
                 ),
               ),
               if (order.removedItemNames.isNotEmpty) ...[

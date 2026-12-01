@@ -109,7 +109,7 @@ score = wPrice*(minPriceInGroup/price) + wRating*bayes(avg,count,prior=4.0,C=20)
 - Supply sellers need no subscription.
 
 ## Seller app: "Zyppi Seller" (repo `git@github.com:paulatanu1/Zyppi-Marketplace.git`, id `com.zyppi.seller`)
-Clone it as a sibling, `../Zyppi-Marketplace`, when S1 starts. The display name can be changed before the first release.
+Clone it as a sibling, `../../seller-app/Zyppi-Marketplace`, when S1 starts. The display name can be changed before the first release.
 - **Stack:** the same as the rider app (`zyppi-delivery-app`): Flutter + FVM, Riverpod 3, freezed, easy_localization (4 languages), light and dark themes, Firebase Auth by phone OTP. Its backend lives in this repo's `functions/src/marketplace/`.
 - **Name.** "Zyppi Seller" is recommended. Alternatives are "Zyppi Dukaan" and "Zyppi Store Partner". "Zyppi Partner" is not recommended because riders are usually called "delivery partners".
 

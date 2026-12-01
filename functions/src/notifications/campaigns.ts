@@ -47,23 +47,24 @@ const RECIPIENT_FIELDS = [
 const ROLES = ["catalog"] as const;
 
 /**
- * Everyone who opted in and can receive a push, filtered by [segment].
- * Reads opted-in users a page at a time, only the fields a segment needs.
+ * Everyone who can receive a push, filtered by [segment]: opted-in users
+ * only, or every user when `segment.audience == "everyone"`.
+ * Reads users a page at a time, only the fields a segment needs.
  */
 export async function resolveAudience(segment: Segment, nowMs = Date.now()): Promise<Recipient[]> {
   const out: Recipient[] = [];
+  const everyone = segment.audience === "everyone";
   let last: QueryDocumentSnapshot | null = null;
   for (;;) {
-    let q = db
-      .collection("users")
-      .where("notifyOffers", "==", true)
+    const users = db.collection("users");
+    let q = (everyone ? users : users.where("notifyOffers", "==", true))
       .select(...RECIPIENT_FIELDS)
       .orderBy(FieldPath.documentId())
       .limit(PAGE);
     if (last) q = q.startAfter(last);
     const snap = await q.get();
     for (const d of snap.docs) {
-      const r = toRecipient(d.id, d.data());
+      const r = toRecipient(d.id, d.data(), everyone);
       if (r && matchesSegment(r, segment, nowMs)) out.push(r);
     }
     if (snap.size < PAGE) return out;
