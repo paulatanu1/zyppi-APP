@@ -34,6 +34,21 @@ export type StockActor =
   | { uid: string; email: string | null; seller: { sellerId: string; storeId: string } };
 
 /**
+ * Whose row a change goes to. A seller's own shop only ever holds that
+ * seller's stock, so the store decides there (a caller that leaves the
+ * seller out would otherwise create a Zyppi row nothing sells from). A
+ * Zyppi store holds Zyppi's stock and what sellers supply to it.
+ */
+export function stockOwner(storeSellerId: unknown, requested: string | null | undefined): string | null {
+  if (isZyppiStore(storeSellerId)) return isZyppiStore(requested) ? null : requested!;
+  const owner = String(storeSellerId);
+  if (requested != null && requested !== owner) {
+    throw new HttpsError("invalid-argument", "This shop only holds its own seller's stock");
+  }
+  return owner;
+}
+
+/**
  * Adjusts stock for up to 200 (store, seller, variant) rows in one
  * transaction and records each change in inventoryMovements (who, why,
  * before → after). Stock never goes below zero. A seller can only change
@@ -49,14 +64,13 @@ export async function adjustStock(
     throw new HttpsError("invalid-argument", "Pick a reason");
   }
   const note = typeof input.note === "string" ? input.note.trim().slice(0, 200) : "";
-  const items = (Array.isArray(input.items) ? (input.items as StockItem[]) : []).map((it) =>
+  const rowsIn = (Array.isArray(input.items) ? (input.items as StockItem[]) : []).map((it) =>
     scope && it && typeof it === "object" ? { ...it, storeId: scope.storeId, sellerId: scope.sellerId } : it,
   );
-  if (items.length === 0 || items.length > MAX_STOCK_ITEMS) {
+  if (rowsIn.length === 0 || rowsIn.length > MAX_STOCK_ITEMS) {
     throw new HttpsError("invalid-argument", `Send 1–${MAX_STOCK_ITEMS} rows`);
   }
-  const seen = new Set<string>();
-  for (const it of items) {
+  for (const it of rowsIn) {
     const ok =
       typeof it?.storeId === "string" && it.storeId &&
       typeof it.productId === "string" && it.productId &&
@@ -66,21 +80,24 @@ export async function adjustStock(
       (it.mode === "add" || it.value >= 0) &&
       (it.sellerId == null || (typeof it.sellerId === "string" && /^[\w-]{1,128}$/.test(it.sellerId)));
     if (!ok) throw new HttpsError("invalid-argument", "Invalid stock row");
-    const key = inventoryIdFor(it.storeId, it.sellerId, it.variantId);
-    if (seen.has(key)) throw new HttpsError("invalid-argument", "A variant appears twice for one store");
-    seen.add(key);
   }
 
   return db.runTransaction(async (tx) => {
-    const storeIds = [...new Set(items.map((i) => i.storeId))];
-    const productIds = [...new Set(items.map((i) => i.productId))];
-    const [stores, products, rows] = await Promise.all([
-      tx.getAll(...storeIds.map((id) => db.collection("stores").doc(id))),
-      tx.getAll(...productIds.map((id) => db.collection(PRODUCTS).doc(id))),
-      tx.getAll(...items.map((i) => db.collection(INVENTORY).doc(inventoryIdFor(i.storeId, i.sellerId, i.variantId)))),
-    ]);
+    const storeIds = [...new Set(rowsIn.map((i) => i.storeId))];
+    const productIds = [...new Set(rowsIn.map((i) => i.productId))];
+    const stores = await tx.getAll(...storeIds.map((id) => db.collection("stores").doc(id)));
     const missingStore = stores.find((s) => !s.exists);
     if (missingStore) throw new HttpsError("not-found", `Store not found: ${missingStore.id}`);
+    const storeSeller = new Map(stores.map((s) => [s.id, s.get("sellerId") as unknown]));
+    const items = rowsIn.map((it) => ({ ...it, sellerId: stockOwner(storeSeller.get(it.storeId), it.sellerId) }));
+    const ids = items.map((i) => inventoryIdFor(i.storeId, i.sellerId, i.variantId));
+    if (new Set(ids).size !== ids.length) {
+      throw new HttpsError("invalid-argument", "A variant appears twice for one store");
+    }
+    const [products, rows] = await Promise.all([
+      tx.getAll(...productIds.map((id) => db.collection(PRODUCTS).doc(id))),
+      tx.getAll(...ids.map((id) => db.collection(INVENTORY).doc(id))),
+    ]);
     const variantsOf = new Map(
       products.map((p) => [p.id, ((p.get("variants") as Variant[]) ?? []).map((v) => v.id)]),
     );
