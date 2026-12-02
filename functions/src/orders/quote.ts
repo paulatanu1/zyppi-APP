@@ -103,8 +103,8 @@ export interface OrderParams {
    */
   closedAreaIds?: readonly string[];
   /**
-   * Set by the entry points only: stores closed at this time (their
-   * `hours`) can't take the order. A paid order is never refused.
+   * Set by the entry points only: stores closed at this time (see
+   * storeTakesOrders) can't take the order. A paid order is never refused.
    */
   openAt?: Date;
   addressId: string;
@@ -201,6 +201,15 @@ export interface PricingProduct {
 }
 
 /**
+ * Whether a store takes orders at `at`: during its hours, and a seller's
+ * shop also outside them while the seller is Online (the switch wins over
+ * the hours). Zyppi's own stores have no switch: hours only.
+ */
+export function storeTakesOrders(hours: unknown, sellerOnline: unknown, at: Date): boolean {
+  return sellerOnline === true || isOpenAt(parseHours(hours), at);
+}
+
+/**
  * Prices each cart line and picks the stock rows it takes (pure, so it is
  * unit-tested; quoteOrder does the reads). Zyppi lines are priced from the
  * product; a seller's from their listing at `now`. Stock comes from the
@@ -213,6 +222,9 @@ export function priceCartLines(input: {
   listings: (ListingLite | null)[];
   sellers: Map<string, SellerLite | undefined>;
   candidates: { storeId: string; ref: DocumentReference; current: number }[][];
+  /** Per line, units in stores that are closed now: never sold from, only
+   * used to say "closed" instead of "out of stock". */
+  closedUnits: number[];
   areaId: string;
   now: Date;
 }): { lines: QuoteLine[]; itemTotal: number } {
@@ -248,6 +260,9 @@ export function priceCartLines(input: {
     if (candidates.length === 0) throw new OrderError("STORES_CLOSED");
     const available = candidates.reduce((sum, c) => sum + Math.max(c.current, 0), 0);
     if (available < item.quantity) {
+      // An open Zyppi store is a candidate for a seller's line too, usually
+      // with none of their units: the closed shop is the real reason.
+      if (available === 0 && input.closedUnits[i] >= item.quantity) throw new OrderError("STORES_CLOSED");
       throw new OrderError(`Insufficient stock for ${name}`);
     }
     let remaining = item.quantity;
@@ -319,14 +334,6 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
     isActive: true,
     sellerId: (st.get("sellerId") as string | undefined) ?? null,
   }));
-  const openIds = new Set(
-    (p.openAt
-      ? storesSnap.docs.filter((st) => isOpenAt(parseHours(st.get("hours")), p.openAt!))
-      : storesSnap.docs
-    ).map((st) => st.id),
-  );
-  if (openIds.size === 0) throw new OrderError("STORES_CLOSED");
-
   const slotSnap = await tx.get(db.collection("deliverySlots").doc(p.deliverySlotId));
   if (slotSnap.get("isActive") !== true) {
     throw new OrderError("Delivery slot is not available");
@@ -388,6 +395,12 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
     ? await tx.getAll(...outsideSellers.map((id) => db.collection(SELLERS).doc(id)))
     : [];
   const sellers = new Map(sellerSnaps.map((s) => [s.id, s]));
+  const openIds = new Set(
+    storesSnap.docs
+      .filter((st) => !p.openAt || storeTakesOrders(st.get("hours"), sellers.get(st.get("sellerId"))?.get("isOnline"), p.openAt))
+      .map((st) => st.id),
+  );
+  if (openIds.size === 0) throw new OrderError("STORES_CLOSED");
   const listingSnaps = await Promise.all(
     cart.map((c, i) =>
       sellerOf[i] === ZYPPI_SELLER_ID
@@ -397,13 +410,12 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
   );
 
   // Every stock row that could fill each line, read up front (same stores
-  // as the offers use, open now).
-  const candidatesOf = cart.map((c, i) =>
+  // as the offers use). Only stores open now are sold from.
+  const rowsOf = cart.map((c, i) =>
     candidateStores(allStores, area.id, sellerOf[i])
-      .filter((st) => openIds.has(st.id))
       .map((st) => ({ storeId: st.id, ref: db.collection("inventory").doc(inventoryIdFor(st.id, sellerOf[i], c.variantId)) })),
   );
-  const inventoryRefs = candidatesOf.flat().map((c) => c.ref);
+  const inventoryRefs = rowsOf.flat().map((c) => c.ref);
   const inventorySnaps = inventoryRefs.length ? await tx.getAll(...inventoryRefs) : [];
   const stock = new Map(
     inventorySnaps.map((s) => [
@@ -430,7 +442,14 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
     sellerOf,
     listings: listingSnaps.map((l) => (l?.exists ? readListing(l.id, l.data()!) : null)),
     sellers: new Map([...sellers].map(([id, snap]) => [id, readSellerLite(snap.data())])),
-    candidates: candidatesOf.map((list) => list.map((c) => ({ ...c, current: stock.get(c.ref.path) ?? 0 }))),
+    candidates: rowsOf.map((list) =>
+      list.filter((c) => openIds.has(c.storeId)).map((c) => ({ ...c, current: stock.get(c.ref.path) ?? 0 })),
+    ),
+    closedUnits: rowsOf.map((list) =>
+      list
+        .filter((c) => !openIds.has(c.storeId))
+        .reduce((sum, c) => sum + Math.max(stock.get(c.ref.path) ?? 0, 0), 0),
+    ),
     areaId: area.id,
     now: p.openAt ?? new Date(),
   });

@@ -71,6 +71,32 @@ describe("quoteOrder", () => {
     );
   });
 
+  it("orders from a seller's shop outside its hours while the seller is Online", async () => {
+    const area = (await db.doc(`stores/${STORE_A}`).get()).get("serviceAreaId") as string;
+    const offerId = `sujoy_${area}_v-milk`;
+    const line = { productId: "p-milk", variantId: "v-milk", sellerId: "sujoy", serviceAreaId: area };
+    const shop = db.doc("stores/seller_sujoy");
+    const seller = db.doc("sellers/sujoy");
+    await resetData({});
+    await shop.set({ name: "Sujoy", sellerId: "sujoy", serviceAreaId: area, isActive: true, hours: { open: "08:00", close: "00:05" } });
+    await seller.set({ shopName: "Sujoy", status: "approved", model: "supply", fulfilment: "seller_shop", isOnline: true });
+    await db.doc(`offers/${offerId}`).set(line);
+    await db.doc(`listings/${offerId}`).set({ ...line, model: "supply", sellerPricePaise: 2000, zyppiPricePaise: 2000, isActive: true });
+    await db.doc("inventory/seller_sujoy_sujoy_v-milk").set({ ...line, storeId: "seller_sujoy", quantity: 32 });
+    await db.doc(`users/${UID}/cart/${offerId}`).set({ productId: "p-milk", variantId: "v-milk", offerId, quantity: 2 });
+    const late = params({ openAt: new Date("2026-12-02T19:10:00Z") } as never); // 00:40 IST
+
+    const q = await quote(late);
+    expect(q.lines[0].allocations.map((x) => [x.storeId, x.take])).toEqual([["seller_sujoy", 2]]);
+
+    // Offline (a seller whose stock also sells from Zyppi's stores): the
+    // shop's hours apply, and the refusal says closed, not out of stock.
+    await seller.update({ isOnline: false, fulfilment: "zyppi_store" });
+    await expect(quote(late)).rejects.toThrow("STORES_CLOSED");
+
+    await Promise.all([shop.delete(), seller.delete(), db.doc(`offers/${offerId}`).delete(), db.doc(`listings/${offerId}`).delete()]);
+  });
+
   it("rejects too little stock across the area's stores", async () => {
     // 5 is within the per-item limit; the two stores hold 3 + 1 = 4.
     await resetData({ "v-milk": 5 });

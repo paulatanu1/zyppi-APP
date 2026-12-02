@@ -14,7 +14,7 @@ import {
 } from "../../src/marketplace/offers";
 import { nextPriceChangeAt } from "../../src/marketplace/pricing";
 import { DEFAULT_MARKETPLACE_CONFIG as CFG, bayesRating, marketplaceConfigFrom, rankOffers } from "../../src/marketplace/ranking";
-import { OrderError, priceCartLines, sellerSummary } from "../../src/orders/quote";
+import { OrderError, priceCartLines, sellerSummary, storeTakesOrders } from "../../src/orders/quote";
 
 const now = new Date(Date.UTC(2026, 10, 17, 6));
 
@@ -206,6 +206,7 @@ describe("priceCartLines", () => {
         [{ storeId: "dark1", ref: ref("inventory/dark1_v1"), current: 1 }, { storeId: "old", ref: ref("inventory/old_v1"), current: 5 }],
         [{ storeId: "seller_sima", ref: ref("inventory/seller_sima_sima_v1"), current: 2 }],
       ],
+      closedUnits: [0, 0],
       areaId: "pur",
       now,
       ...over,
@@ -231,6 +232,30 @@ describe("priceCartLines", () => {
     expect(() => run({ sellers: new Map([["sima", { ...sima, status: "suspended" }]]) })).toThrow("Product unavailable: Milk");
     expect(() => run({ listings: [null, listing({ isActive: false })] })).toThrow(OrderError);
     expect(() => run({ candidates: [[{ storeId: "old", ref: ref("b"), current: 9 }], []] })).toThrow("STORES_CLOSED");
+  });
+
+  it("a shop that is Online takes orders outside its hours", () => {
+    const hours = { open: "08:00", close: "00:05" };
+    const late = new Date("2026-12-02T19:10:00Z"); // 00:40 IST
+    expect(storeTakesOrders(hours, true, late)).toBe(true);
+    expect(storeTakesOrders(hours, false, late)).toBe(false);
+    expect(storeTakesOrders(hours, undefined, late)).toBe(false);
+    expect(storeTakesOrders(hours, false, new Date("2026-12-02T06:00:00Z"))).toBe(true);
+  });
+
+  it("says closed, not out of stock, when only a closed shop has the units", () => {
+    const buy = (openUnits: number, closedUnits: number) =>
+      run({
+        cart: [{ offerId: "sima_pur_v1", productId: "p-milk", variantId: "v1", quantity: 2 }],
+        sellerOf: ["sima"],
+        listings: [listing()],
+        candidates: [[{ storeId: "dark1", ref: ref("inventory/dark1_sima_v1"), current: openUnits }]],
+        closedUnits: [closedUnits],
+      });
+    expect(() => buy(0, 32)).toThrow("STORES_CLOSED");
+    expect(() => buy(0, 0)).toThrow("Insufficient stock for Milk");
+    expect(() => buy(1, 32)).toThrow("Insufficient stock for Milk");
+    expect(buy(2, 32).lines[0].allocations.map((a) => [a.storeId, a.take])).toEqual([["dark1", 2]]);
   });
 
   it("uses the price at `now` (a discount that ended no longer applies)", () => {
