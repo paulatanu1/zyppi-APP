@@ -27,6 +27,13 @@ final _apples = Product(
       pricePaise: 17900,
       mrpPaise: 19900,
     ),
+    // A long price with MRP and % OFF: the row that used to re-wrap.
+    ProductVariant(
+      id: 'v2kg',
+      label: '2 kg',
+      pricePaise: 124900,
+      mrpPaise: 149900,
+    ),
   ],
 );
 
@@ -93,6 +100,22 @@ void main() {
     expect(find.text('mrpPrice'), findsOneWidget);
     expect(find.text('offPercent'), findsOneWidget);
   });
+
+  for (final scale in [1.0, 2.0]) {
+    testWidgets('switching packs never moves the page ($scale× text)', (
+      tester,
+    ) async {
+      await pumpScreen(tester, textScale: scale);
+      final pack = find.text('PACKSIZE');
+      final before = tester.getTopLeft(pack);
+      await tester.tap(find.text('2 kg'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(pack), before);
+      await tester.tap(find.text('500 g'));
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(pack), before);
+    });
+  }
 
   testWidgets('Add to basket adds the selected pack; stepper edits it', (
     tester,
