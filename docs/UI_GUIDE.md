@@ -1,5 +1,7 @@
 # Building the v2 UI with Claude Code
 
+> **Purple redesign (Dec 2026, branch `feat/ui-purple-redesign`).** The PNGs below still show the old magenta design. Colours now follow the purple tokens in `docs/design-tokens.md`; screens with a purple header use `ZHero` / `ZThemePage` / `ZHeroScaffold` (`lib/core/widgets/z_hero.dart`) on the lilac `themeBg`; the bottom bar is Home · Categories · Cart · Orders · Account. Layout, spacing and hierarchy in the PNGs still apply. Re-capture the PNGs from the app once the redesign has been checked on a device.
+
 Why the earlier attempt didn't match: Claude Code only had a token list. It could not see the screens and had no Flutter components to build from, so it improvised. This pack gives it three things:
 
 1. **Pictures:** `docs/screens/light/*.png` and `docs/screens/dark/*.png` — every screen rendered at 390 × 844 (@2x).
