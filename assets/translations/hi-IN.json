@@ -609,5 +609,12 @@
   "greetAfternoon": "नमस्ते, {}",
   "greetEvening": "शुभ संध्या, {}",
   "savingOnOrder": "इस ऑर्डर पर आप {} बचा रहे हैं",
-  "ordersSubtitle": "किसी भी ऑर्डर को ट्रैक करें, दोबारा ऑर्डर करें या मदद लें।"
+  "ordersSubtitle": "किसी भी ऑर्डर को ट्रैक करें, दोबारा ऑर्डर करें या मदद लें।",
+  "priceStore": "प्राइस स्टोर",
+  "under": "तक",
+  "underPrice": "{} तक",
+  "priceStoreTileSemantics": "{} तक, {} सामान",
+  "dealsForYou": "आपके लिए डील",
+  "noProductsAtPrice": "इस कीमत पर अभी कुछ नहीं है।",
+  "emailVerified": "सत्यापित"
 }

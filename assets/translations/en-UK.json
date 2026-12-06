@@ -609,5 +609,12 @@
   "greetAfternoon": "Good afternoon, {}",
   "greetEvening": "Good evening, {}",
   "savingOnOrder": "You're saving {} on this order",
-  "ordersSubtitle": "Track, reorder or get help with any order."
+  "ordersSubtitle": "Track, reorder or get help with any order.",
+  "priceStore": "Price store",
+  "under": "Under",
+  "underPrice": "Under {}",
+  "priceStoreTileSemantics": "Under {}, {} items",
+  "dealsForYou": "Deals for you",
+  "noProductsAtPrice": "Nothing at this price right now.",
+  "emailVerified": "Verified"
 }

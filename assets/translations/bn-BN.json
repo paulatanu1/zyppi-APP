@@ -609,5 +609,12 @@
   "greetAfternoon": "শুভ অপরাহ্ন, {}",
   "greetEvening": "শুভ সন্ধ্যা, {}",
   "savingOnOrder": "এই অর্ডারে আপনি {} বাঁচাচ্ছেন",
-  "ordersSubtitle": "যেকোনো অর্ডার ট্র্যাক করুন, আবার অর্ডার দিন বা সাহায্য নিন।"
+  "ordersSubtitle": "যেকোনো অর্ডার ট্র্যাক করুন, আবার অর্ডার দিন বা সাহায্য নিন।",
+  "priceStore": "দামের দোকান",
+  "under": "এর মধ্যে",
+  "underPrice": "{} এর মধ্যে",
+  "priceStoreTileSemantics": "{} এর মধ্যে, {}টি জিনিস",
+  "dealsForYou": "আপনার জন্য অফার",
+  "noProductsAtPrice": "এই দামে এখন কিছু নেই।",
+  "emailVerified": "যাচাই করা"
 }

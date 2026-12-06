@@ -17,6 +17,8 @@ class ExploreScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final exploreState = ref.watch(exploreNotifier);
+    final counts =
+        ref.watch(categoryProductCountsProvider).value ?? const <String, int>{};
     final t = Theme.of(context).textTheme;
     // Tiles fade in once per visit to this screen, not on every scroll.
     final screenId = identityHashCode(context);
@@ -69,15 +71,19 @@ class ExploreScreen extends ConsumerWidget {
             );
           }
           final category = exploreState.categories[index];
+          final count = counts[category.id];
           return ZEntrance(
             index: index,
             once: (screenId, category.id),
-            child: ZCategoryTile(
-              label: category.name,
-              image: CatalogImage(image: category.image, fit: BoxFit.contain),
-              color: ZColors.fromHex(category.colorHex),
-              onTap: () => context.push(
-                '/categoryDetailsScreen?categoryId=${category.id}',
+            child: _WithCount(
+              count: count,
+              child: ZCategoryTile(
+                label: category.name,
+                image: CatalogImage(image: category.image, fit: BoxFit.contain),
+                color: ZColors.fromHex(category.colorHex),
+                onTap: () => context.push(
+                  '/categoryDetailsScreen?categoryId=${category.id}',
+                ),
               ),
             ),
           );
@@ -129,6 +135,46 @@ class ExploreScreen extends ConsumerWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// A small "148" pill on the tile's top-right corner (hidden when unknown).
+class _WithCount extends StatelessWidget {
+  const _WithCount({required this.count, required this.child});
+
+  final int? count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    if (count == null || count == 0) return child;
+    final z = context.z;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        child,
+        Positioned(
+          top: -4,
+          right: 0,
+          child: Semantics(
+            label: 'itemCount'.plural(count!),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: z.surface,
+                borderRadius: ZRadius.all(999),
+                boxShadow: z.softShadow,
+              ),
+              child: Text(
+                '$count',
+                style: Theme.of(context).textTheme.labelSmall!
+                    .copyWith(color: z.brandText, fontWeight: FontWeight.w800),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

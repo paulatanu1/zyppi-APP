@@ -609,5 +609,12 @@
   "greetAfternoon": "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, {}",
   "greetEvening": "ਸ਼ੁਭ ਸ਼ਾਮ, {}",
   "savingOnOrder": "ਇਸ ਆਰਡਰ ਤੇ ਤੁਸੀਂ {} ਬਚਾ ਰਹੇ ਹੋ",
-  "ordersSubtitle": "ਕਿਸੇ ਵੀ ਆਰਡਰ ਨੂੰ ਟ੍ਰੈਕ ਕਰੋ, ਦੁਬਾਰਾ ਆਰਡਰ ਕਰੋ ਜਾਂ ਮਦਦ ਲਓ।"
+  "ordersSubtitle": "ਕਿਸੇ ਵੀ ਆਰਡਰ ਨੂੰ ਟ੍ਰੈਕ ਕਰੋ, ਦੁਬਾਰਾ ਆਰਡਰ ਕਰੋ ਜਾਂ ਮਦਦ ਲਓ।",
+  "priceStore": "ਕੀਮਤ ਸਟੋਰ",
+  "under": "ਤੱਕ",
+  "underPrice": "{} ਤੱਕ",
+  "priceStoreTileSemantics": "{} ਤੱਕ, {} ਚੀਜ਼ਾਂ",
+  "dealsForYou": "ਤੁਹਾਡੇ ਲਈ ਡੀਲ",
+  "noProductsAtPrice": "ਇਸ ਕੀਮਤ ਤੇ ਹੁਣ ਕੁਝ ਨਹੀਂ ਹੈ।",
+  "emailVerified": "ਪ੍ਰਮਾਣਿਤ"
 }

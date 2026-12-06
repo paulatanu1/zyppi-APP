@@ -8,6 +8,7 @@ import 'package:zippy/core/data/provider/profile_provider.dart';
 import 'package:zippy/core/data/profile_repository_impl.dart';
 import 'package:zippy/core/domain/profile.dart';
 import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/features/auth/session/auth_session.dart';
 import 'package:zippy/features/edit_profile/widgets/text_input_field_container.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/data/provider/addresses_provider.dart';
@@ -156,6 +157,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     } else {
       // An email that came with the sign-in can't be changed here.
       final emailLocked = (_loadedProfile?.email ?? '').isNotEmpty;
+      final verifiedEmail = ref.watch(emailVerifiedProvider);
       body = SingleChildScrollView(
         padding: EdgeInsets.only(
           bottom: ZSpace.x6 + MediaQuery.paddingOf(context).bottom,
@@ -228,17 +230,47 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   const SizedBox(height: ZSpace.x3),
                   _FormCard(
                     children: [
-                      TextInputFieldContainer(
-                        controller: emailController,
-                        inputFieldName: 'emailAddress'.tr(),
-                        keyboardType: TextInputType.emailAddress,
-                        enabled: !emailLocked,
-                        errorText: _emailError,
-                        onChanged: (_) {
-                          if (_emailError != null) {
-                            setState(() => _emailError = null);
-                          }
-                        },
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TextInputFieldContainer(
+                            controller: emailController,
+                            inputFieldName: 'emailAddress'.tr(),
+                            keyboardType: TextInputType.emailAddress,
+                            enabled: !emailLocked,
+                            errorText: _emailError,
+                            onChanged: (_) {
+                              if (_emailError != null) {
+                                setState(() => _emailError = null);
+                              }
+                            },
+                          ),
+                          // Only while the field still shows that address.
+                          if (verifiedEmail != null &&
+                              verifiedEmail.toLowerCase() ==
+                                  emailController.text
+                                      .trim()
+                                      .toLowerCase()) ...[
+                            const SizedBox(height: ZSpace.x1),
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.verified_rounded,
+                                  size: 15,
+                                  color: z.ok,
+                                ),
+                                const SizedBox(width: ZSpace.x1),
+                                Text(
+                                  'emailVerified'.tr(),
+                                  style: t.labelSmall!.copyWith(
+                                    color: z.ok,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
                       ),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,

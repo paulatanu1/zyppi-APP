@@ -1,3 +1,4 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:zippy/core/data/catalog_repository.dart';
 import 'package:zippy/core/data/catalog_repository_impl.dart';
@@ -30,3 +31,22 @@ final exploreNotifier =
     StateNotifierProvider.autoDispose<ExploreNotifier, ExploreState>(
       (ref) => ExploreNotifier(ref.read(catalogRepositoryProvider)),
     );
+
+/// Products per top-level category, for the count badge on each tile.
+/// Empty (no badges) while loading or if the catalog can't be read.
+final categoryProductCountsProvider =
+    FutureProvider.autoDispose<Map<String, int>>((ref) async {
+      try {
+        final products = await ref
+            .watch(catalogRepositoryProvider)
+            .fetchProducts();
+        final counts = <String, int>{};
+        for (final p in products) {
+          if (p.variants.isEmpty) continue;
+          counts[p.categoryId] = (counts[p.categoryId] ?? 0) + 1;
+        }
+        return counts;
+      } catch (_) {
+        return const {};
+      }
+    });
