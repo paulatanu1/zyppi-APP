@@ -313,3 +313,72 @@ class AuthReassurance extends StatelessWidget {
     );
   }
 }
+
+/// Live "Weak / Okay / Strong" bar under a new password (approved
+/// register design). Advisory only: the rule the form enforces is
+/// [minPasswordLength].
+class PasswordStrengthMeter extends StatelessWidget {
+  const PasswordStrengthMeter({super.key, required this.password});
+
+  final String password;
+
+  /// 0 = empty, 1 = weak, 2 = okay, 3 = strong.
+  static int score(String p) {
+    if (p.isEmpty) return 0;
+    var s = 0;
+    if (p.length >= 8) s++;
+    if (RegExp(r'\d').hasMatch(p) && RegExp(r'[A-Za-z]').hasMatch(p)) s++;
+    if (p.length >= 10 &&
+        (RegExp(r'[^A-Za-z0-9]').hasMatch(p) ||
+            (RegExp(r'[A-Z]').hasMatch(p) && RegExp(r'[a-z]').hasMatch(p)))) {
+      s++;
+    }
+    return s < 1 ? 1 : s;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final z = context.z;
+    final s = score(password);
+    if (s == 0) return const SizedBox.shrink();
+    final (label, color) = switch (s) {
+      1 => ('passwordWeak'.tr(), z.danger),
+      2 => ('passwordOkay'.tr(), z.warn),
+      _ => ('passwordStrong'.tr(), z.ok),
+    };
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    return Semantics(
+      label: 'passwordStrengthSemantics'.tr(args: [label]),
+      excludeSemantics: true,
+      child: Row(
+        children: [
+          Expanded(
+            child: ClipRRect(
+              borderRadius: ZRadius.all(3),
+              child: SizedBox(
+                height: 6,
+                child: Stack(
+                  children: [
+                    Positioned.fill(child: ColoredBox(color: z.surface3)),
+                    AnimatedFractionallySizedBox(
+                      duration: reduce ? Duration.zero : ZMotion.ui,
+                      curve: ZMotion.standard,
+                      widthFactor: s / 3,
+                      child: ColoredBox(color: color),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: ZSpace.x3),
+          Text(
+            label,
+            style: Theme.of(context).textTheme.labelSmall!
+                .copyWith(color: color, fontWeight: FontWeight.w800),
+          ),
+        ],
+      ),
+    );
+  }
+}

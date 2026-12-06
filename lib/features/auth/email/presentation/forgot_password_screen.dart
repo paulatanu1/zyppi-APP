@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/utils/phone.dart';
 import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
+import 'package:zippy/core/widgets/z_motion.dart';
 import 'package:zippy/features/auth/email/data/email_auth_repository_impl.dart';
 import 'package:zippy/features/auth/email/domain/email_auth_repository.dart';
 import 'package:zippy/features/auth/widgets/auth_widgets.dart';
@@ -59,88 +61,128 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
   Widget build(BuildContext context) {
     final z = context.z;
     final t = Theme.of(context).textTheme;
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(title: Text('resetPasswordTitle'.tr())),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          ZSpace.x5,
-          ZSpace.x2,
-          ZSpace.x5,
-          ZSpace.x6,
+    final back = Wrap(
+      alignment: WrapAlignment.center,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text('rememberedIt'.tr(), style: t.bodyMedium!.copyWith(color: z.ink2)),
+        AuthLink(label: 'logIn'.tr(), onTap: () => context.pop()),
+      ],
+    );
+    if (_sent) {
+      return ZThemePage(
+        hero: ZHero(
+          title: 'checkInboxTitle'.tr(),
+          subtitle: 'checkInboxBody'.tr(args: [_email.text.trim()]),
+          art: const ZHeroArt(icon: Icons.mark_email_read_rounded),
         ),
         children: [
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                color: z.brandSoft,
-                borderRadius: ZRadius.all(ZRadius.control + 5),
-              ),
-              child: Icon(Icons.mail_outline_rounded, color: z.brandText),
-            ),
-          ),
-          const SizedBox(height: ZSpace.x4),
-          Text('forgotTitle'.tr(), style: t.headlineSmall),
-          const SizedBox(height: ZSpace.x1),
-          Text('forgotBody'.tr(), style: t.bodyLarge!.copyWith(color: z.ink2)),
-          const SizedBox(height: ZSpace.x5),
-          AuthField(
-            label: 'emailAddress'.tr(),
-            controller: _email,
-            error: _error,
-            keyboardType: TextInputType.emailAddress,
-            textInputAction: TextInputAction.send,
-            autofillHints: const [AutofillHints.email],
-            onSubmitted: (_) => _send(),
-          ),
-          const SizedBox(height: ZSpace.x4),
-          BusyButton(
-            label: 'sendResetLink'.tr(),
-            busy: _busy,
-            onPressed: _send,
-          ),
-          if (_sent) ...[
-            const SizedBox(height: ZSpace.x4),
-            Container(
-              padding: const EdgeInsets.all(ZSpace.x3),
-              decoration: BoxDecoration(
-                color: z.okSoft,
-                borderRadius: ZRadius.all(ZRadius.input),
-              ),
-              child: Row(
-                children: [
-                  Icon(Icons.check_circle_rounded, color: z.ok, size: 20),
-                  const SizedBox(width: ZSpace.x2),
-                  Expanded(
-                    child: Text(
-                      'resetLinkSent'.tr(),
-                      style: t.bodyMedium!.copyWith(
-                        color: z.ok,
-                        fontWeight: FontWeight.w700,
+          ZPageCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    ZLoop(
+                      kind: ZLoopKind.bob,
+                      repeats: 4,
+                      child: Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: z.okSoft,
+                          borderRadius: ZRadius.all(ZRadius.control + 1),
+                        ),
+                        child: Icon(Icons.mail_rounded, color: z.ok),
                       ),
                     ),
+                    const SizedBox(width: ZSpace.x3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text('resetLinkSent'.tr(), style: t.labelLarge),
+                          const SizedBox(height: ZSpace.x1),
+                          Text(
+                            'checkSpamHint'.tr(),
+                            style: t.bodySmall!.copyWith(color: z.ink2),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: ZSpace.x4),
+                FilledButton(
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, ZSize.button),
                   ),
-                ],
-              ),
+                  onPressed: () => context.pop(),
+                  child: Text('backToLogin'.tr()),
+                ),
+                const SizedBox(height: ZSpace.x2),
+                TextButton(
+                  onPressed: _busy ? null : _send,
+                  child: Text('resendLink'.tr()),
+                ),
+              ],
             ),
-          ],
-          const SizedBox(height: ZSpace.x5),
-          Wrap(
-            alignment: WrapAlignment.center,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'rememberedIt'.tr(),
-                style: t.bodyMedium!.copyWith(color: z.ink2),
-              ),
-              AuthLink(label: 'logIn'.tr(), onTap: () => context.pop()),
-            ],
           ),
         ],
+      );
+    }
+    return ZThemePage(
+      hero: ZHero(
+        title: 'resetPasswordTitle'.tr(),
+        subtitle: 'forgotBody'.tr(),
+        art: const ZHeroArt(icon: Icons.lock_reset_rounded),
       ),
+      children: [
+        ZPageCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              AuthField(
+                label: 'emailAddress'.tr(),
+                controller: _email,
+                error: _error,
+                keyboardType: TextInputType.emailAddress,
+                textInputAction: TextInputAction.send,
+                autofillHints: const [AutofillHints.email],
+                onSubmitted: (_) => _send(),
+              ),
+              const SizedBox(height: ZSpace.x4),
+              BusyButton(
+                label: 'sendResetLink'.tr(),
+                busy: _busy,
+                onPressed: _send,
+              ),
+            ],
+          ),
+        ),
+        // Phone sign-ups have no password to reset.
+        ZPageCard(
+          padding: const EdgeInsets.symmetric(
+            horizontal: ZSpace.x4,
+            vertical: ZSpace.x2,
+          ),
+          child: Row(
+            children: [
+              Icon(Icons.phone_iphone_rounded, color: z.brandText),
+              const SizedBox(width: ZSpace.x3),
+              Expanded(
+                child: Text(
+                  'signedUpWithMobile'.tr(),
+                  style: t.bodyMedium!.copyWith(color: z.ink2),
+                ),
+              ),
+              AuthLink(label: 'useOtp'.tr(), onTap: () => context.pop()),
+            ],
+          ),
+        ),
+        back,
+      ],
     );
   }
 }
