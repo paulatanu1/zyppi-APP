@@ -1,3 +1,4 @@
+import { parseInstructions } from "../customer/model";
 import { isOpenAt, parseHours } from "../shared/hours";
 import {
   LISTINGS,
@@ -118,6 +119,8 @@ export interface OrderParams {
   honourCoupon?: boolean;
   tipPaise: number;
   paymentMethod: string;
+  /** Checkout's "No doorbell" / "Leave at door"… (customer/model.ts). */
+  deliveryInstructions?: readonly string[];
   /**
    * A free replacement for an approved claim (wallet/claims.ts): these
    * lines instead of the customer's cart, which is left alone; no coupon,
@@ -689,6 +692,8 @@ export async function placeOrderInTx(
     address: quote.address,
     serviceAreaId: quote.serviceAreaId,
     deliverySlotId: p.deliverySlotId,
+    // Shown to the rider and in the admin panel.
+    deliveryInstructions: parseInstructions(p.deliveryInstructions),
     // The slot's promise, or longer when packing + the route need it.
     etaMinutes: estimateEtaMinutes({
       slotMinutes: quote.etaMinutes,

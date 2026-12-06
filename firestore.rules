@@ -126,6 +126,48 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Customer-facing extras (functions/src/customer). Written only by
+    // Cloud Functions; safe to read by anyone: no phones, addresses,
+    // prices or customer data.
+    match /publicStores/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /publicStats/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+    match /productPairs/{id} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // "Notify me when it's back": the customer creates and removes their
+    // own alerts; the id fixes customer, product, variant and area, so
+    // there is one alert each. Cloud Functions delete them once sent.
+    match /stockAlerts/{id} {
+      allow read, delete: if signedIn() && resource.data.uid == request.auth.uid;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'productId', 'variantId', 'areaId', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.productId is string
+        && request.resource.data.variantId is string
+        && request.resource.data.areaId is string
+        && request.resource.data.createdAt == request.time
+        && id == request.auth.uid + '_' + request.resource.data.productId + '_'
+              + request.resource.data.variantId + '_' + request.resource.data.areaId;
+      allow update: if false;
+    }
+
+    // Written by joinAreaWaitlist / createTrackingLink only.
+    match /areaWaitlist/{id} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+    match /trackingLinks/{id} {
+      allow read, write: if false;
+    }
+
     // Written only by adminSaveStore (validated, audited). Holds the shop's
     // phone (a seller's own mobile) and location, so only staff (admin
     // panel) and approved riders (pickup screen) read it; the customer and

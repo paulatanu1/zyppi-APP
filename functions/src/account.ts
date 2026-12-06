@@ -1,3 +1,4 @@
+import { deleteCustomerExtras } from "./customer/store_data";
 import { Timestamp } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { onDocumentCreated } from "firebase-functions/firestore";
@@ -147,8 +148,12 @@ async function removeAccountData(
   for (const chat of chats.docs) writer.update(chat.ref, { userId: null });
   await writer.close();
 
-  // Claim photos (users/{uid}/claims/...).
+  // Claim photos (users/{uid}/claims/...), data exports and invoices.
   await deleteStorageFolder(`users/${uid}/`);
+  await deleteStorageFolder(`exports/${uid}/`);
+  await deleteStorageFolder(`invoices/${uid}/`);
+  // Back-in-stock alerts, "notify me when you open here", shared links.
+  await deleteCustomerExtras(uid);
   await db.recursiveDelete(db.collection("users").doc(uid));
 }
 

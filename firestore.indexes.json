@@ -1,6 +1,15 @@
 {
   "indexes": [
     {
+      "collectionGroup": "stockAlerts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "productId", "order": "ASCENDING" },
+        { "fieldPath": "variantId", "order": "ASCENDING" },
+        { "fieldPath": "areaId", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "earnings",
       "queryScope": "COLLECTION_GROUP",
       "fields": [

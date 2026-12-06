@@ -1,3 +1,4 @@
+import { parseInstructions } from "../customer/model";
 import { assertNotBlocked } from "../admin/customers";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { logger } from "firebase-functions";
@@ -91,6 +92,7 @@ export const createPayUOrder = onCall({ ...HOT, secrets: PAYU_SECRETS }, async (
     couponCode: typeof data.couponCode === "string" ? data.couponCode : null,
     tipPaise: Math.trunc(Number(data.tipPaise ?? 0)),
     paymentMethod,
+    deliveryInstructions: parseInstructions(data.deliveryInstructions),
   };
 
   const shownTotal = shownTotalOf(data);
@@ -133,6 +135,7 @@ export const createPayUOrder = onCall({ ...HOT, secrets: PAYU_SECRETS }, async (
         deliverySlotId: params.deliverySlotId,
         couponCode: params.couponCode,
         tipPaise: params.tipPaise,
+        deliveryInstructions: params.deliveryInstructions,
         status: "created",
         transactionId: null,
         orderId: null,

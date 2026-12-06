@@ -177,3 +177,13 @@ export {
 } from "./marketplace/settlement";
 export { rateSellers } from "./marketplace/ratings";
 export { sellerStoreIdSignIn, sellerStoreCode } from "./marketplace/store_code_auth";
+export {
+  onStoreWrittenPublic,
+  onRestockRecorded,
+  rateOrder,
+  listCoupons,
+  joinAreaWaitlist,
+  onProductBackInStock,
+  computeProductPairs,
+} from "./customer/store_data";
+export { exportMyData, getInvoice, createTrackingLink, trackPage } from "./customer/files";
