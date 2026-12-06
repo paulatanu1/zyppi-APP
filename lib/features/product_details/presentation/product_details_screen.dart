@@ -2,6 +2,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/core/extras/application/extras_providers.dart';
+import 'package:zippy/core/cart/presentation/product_rail.dart';
 import 'package:zippy/core/cart/application/cart_provider.dart';
 import 'package:zippy/core/cart/domain/cart_line.dart';
 import 'package:zippy/core/marketplace/application/marketplace_providers.dart';
@@ -145,11 +148,24 @@ class ProductDetailsScreen extends ConsumerWidget {
               ),
             ),
           ),
+          SliverToBoxAdapter(
+            child: ProductRail(
+              title: 'oftenBoughtTogether'.tr(),
+              products:
+                  ref.watch(boughtWithProvider(productId)).value ?? const [],
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: ZSpace.x6)),
         ],
       ),
       bottomNavigationBar: product == null
           ? null
-          : _BottomBar(product: product, variant: variant, offer: chosen),
+          : _BottomBar(
+              product: product,
+              variant: variant,
+              offer: chosen,
+              areaId: areaId,
+            ),
     );
   }
 }
@@ -392,9 +408,13 @@ class _BottomBar extends ConsumerWidget {
     required this.product,
     required this.variant,
     required this.offer,
+    required this.areaId,
   });
 
   final Product product;
+
+  /// Where the customer shops: "Notify me" is per area.
+  final String? areaId;
   final ProductVariant? variant;
 
   /// The seller being bought from; null = Zyppi (no marketplace offers).
@@ -453,7 +473,15 @@ class _BottomBar extends ConsumerWidget {
                       ),
               ),
               const SizedBox(width: ZSpace.x3),
-              if (v != null)
+              if (v != null && soldOut && quantity == 0 && areaId != null)
+                Flexible(
+                  child: _NotifyMeButton(
+                    productId: product.id,
+                    variantId: v.id,
+                    areaId: areaId!,
+                  ),
+                )
+              else if (v != null)
                 quantity == 0
                     // Flexible: at large text sizes the label wraps
                     // instead of pushing the bar off-screen.
@@ -538,5 +566,81 @@ class _InfoSkeleton extends StatelessWidget {
         SizedBox(height: ZSpace.x6),
       ],
     );
+  }
+}
+
+/// Out of stock: "Notify me" asks to hear when it's back here (a push once
+/// it returns); tapping again cancels.
+class _NotifyMeButton extends ConsumerStatefulWidget {
+  const _NotifyMeButton({
+    required this.productId,
+    required this.variantId,
+    required this.areaId,
+  });
+
+  final String productId, variantId, areaId;
+
+  @override
+  ConsumerState<_NotifyMeButton> createState() => _NotifyMeButtonState();
+}
+
+class _NotifyMeButtonState extends ConsumerState<_NotifyMeButton> {
+  bool _busy = false;
+
+  Future<void> _toggle(bool on) async {
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(extrasRepositoryProvider)
+          .setStockAlert(
+            widget.productId,
+            widget.variantId,
+            widget.areaId,
+            on: on,
+          );
+      if (on) showSuccessToast(message: 'notifyMeSet'.tr());
+    } catch (e) {
+      showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final on =
+        ref
+            .watch(
+              stockAlertProvider((
+                widget.productId,
+                widget.variantId,
+                widget.areaId,
+              )),
+            )
+            .value ??
+        false;
+    final label = Text(
+      (on ? 'notifyMeOn' : 'notifyMe').tr(),
+      textAlign: TextAlign.center,
+    );
+    final icon = Icon(
+      on
+          ? Icons.notifications_active_rounded
+          : Icons.notifications_none_rounded,
+    );
+    const size = Size(0, ZSize.button);
+    return on
+        ? OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: size),
+            onPressed: _busy ? null : () => _toggle(false),
+            icon: icon,
+            label: label,
+          )
+        : FilledButton.icon(
+            style: FilledButton.styleFrom(minimumSize: size),
+            onPressed: _busy ? null : () => _toggle(true),
+            icon: icon,
+            label: label,
+          );
   }
 }

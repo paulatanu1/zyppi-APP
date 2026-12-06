@@ -14,6 +14,7 @@ import 'package:zippy/core/widgets/z_product_card.dart';
 import 'package:zippy/features/home_screen/application/buy_again_provider.dart';
 import 'package:zippy/features/home_screen/application/home_schedule.dart';
 import 'package:zippy/features/home_screen/application/home_sections_provider.dart';
+import 'package:zippy/features/home_screen/widgets/home_extras.dart';
 import 'package:zippy/features/home_screen/widgets/deals_sections.dart';
 import 'package:zippy/features/home_screen/widgets/buy_again_section.dart';
 import 'package:zippy/core/data/search_suggestions_provider.dart';
@@ -135,10 +136,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     ],
                     data: (data) => [
                       // The user's own past buys come first.
+                      const SliverToBoxAdapter(child: DeliveredTodayStrip()),
                       const SliverToBoxAdapter(child: BuyAgainSection()),
                       // Worked out from the catalog (no admin setup).
                       const SliverToBoxAdapter(child: PriceStoreSection()),
                       const SliverToBoxAdapter(child: DealsForYouSection()),
+                      const SliverToBoxAdapter(child: YourStoreCard()),
                       if (data.sections.isEmpty)
                         SliverToBoxAdapter(
                           child: Padding(

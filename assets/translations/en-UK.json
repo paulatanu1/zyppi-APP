@@ -616,5 +616,20 @@
   "priceStoreTileSemantics": "Under {}, {} items",
   "dealsForYou": "Deals for you",
   "noProductsAtPrice": "Nothing at this price right now.",
-  "emailVerified": "Verified"
+  "emailVerified": "Verified",
+  "deliveredTodayNear": {
+    "one": "1 order delivered near you today",
+    "other": "{} orders delivered near you today"
+  },
+  "yourStore": "Your store",
+  "openTill": "Open till {}",
+  "opensAt": "Opens at {}",
+  "openAllDay": "Open all day",
+  "freshStockAt": "Fresh stock arrived at {} today",
+  "storeOpen": "Open",
+  "storeClosed": "Closed",
+  "oftenBoughtTogether": "Often bought together",
+  "notifyMe": "Notify me",
+  "notifyMeOn": "We'll notify you",
+  "notifyMeSet": "We'll let you know when it's back."
 }

@@ -616,5 +616,20 @@
   "priceStoreTileSemantics": "{} এর মধ্যে, {}টি জিনিস",
   "dealsForYou": "আপনার জন্য অফার",
   "noProductsAtPrice": "এই দামে এখন কিছু নেই।",
-  "emailVerified": "যাচাই করা"
+  "emailVerified": "যাচাই করা",
+  "deliveredTodayNear": {
+    "one": "আজ আপনার কাছে ১টি অর্ডার পৌঁছেছে",
+    "other": "আজ আপনার কাছে {}টি অর্ডার পৌঁছেছে"
+  },
+  "yourStore": "আপনার দোকান",
+  "openTill": "{} পর্যন্ত খোলা",
+  "opensAt": "{}-এ খুলবে",
+  "openAllDay": "সারাদিন খোলা",
+  "freshStockAt": "আজ {}-এ টাটকা মাল এসেছে",
+  "storeOpen": "খোলা",
+  "storeClosed": "বন্ধ",
+  "oftenBoughtTogether": "প্রায়ই একসাথে কেনা হয়",
+  "notifyMe": "আমাকে জানান",
+  "notifyMeOn": "আমরা আপনাকে জানাব",
+  "notifyMeSet": "ফিরে এলে আমরা জানিয়ে দেব।"
 }
