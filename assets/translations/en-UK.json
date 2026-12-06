@@ -598,5 +598,7 @@
   "guestKeepsOrders": "Order history on any phone",
   "guestKeepsAddresses": "Saved addresses",
   "guestKeepsFavourites": "Favourites and Buy again",
-  "guestKeepsOffers": "Offers made for you"
+  "guestKeepsOffers": "Offers made for you",
+  "nextStep": "Next",
+  "qualityChecked": "Quality checked"
 }

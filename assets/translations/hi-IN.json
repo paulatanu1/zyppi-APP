@@ -598,5 +598,7 @@
   "guestKeepsOrders": "किसी भी फ़ोन पर ऑर्डर हिस्ट्री",
   "guestKeepsAddresses": "सेव किए पते",
   "guestKeepsFavourites": "पसंदीदा और दोबारा खरीदें",
-  "guestKeepsOffers": "आपके लिए ऑफ़र"
+  "guestKeepsOffers": "आपके लिए ऑफ़र",
+  "nextStep": "आगे",
+  "qualityChecked": "गुणवत्ता जाँची गई"
 }

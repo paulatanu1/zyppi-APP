@@ -22,7 +22,8 @@ void main() {
           textScale: scale,
           disableAnimations: true,
         );
-        expect(find.text('Get Started'), findsOneWidget);
+        // Next on the first steps; Get Started on the last.
+        expect(find.text('Next'), findsOneWidget);
         expect(tester.takeException(), isNull);
       });
     }
@@ -68,7 +69,34 @@ void main() {
         await tester.drag(find.byType(PageView), const Offset(-250, 0));
         await tester.pumpAndSettle();
       }
+      expect(find.text('Get Started'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Next moves to the following step', (tester) async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    await pumpLocalizedApp(
+      tester,
+      container: c,
+      home: const SliderScreen(),
+      disableAnimations: true,
+    );
+    await tester.tap(find.text('Next'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Track every order'), findsOneWidget);
+  });
+
+  testWidgets('animated stage plays, then settles', (tester) async {
+    final c = ProviderContainer();
+    addTearDown(c.dispose);
+    await pumpLocalizedApp(tester, container: c, home: const SliderScreen());
+    for (var i = 0; i < 2; i++) {
+      await tester.tap(find.text('Next'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Quality checked'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
