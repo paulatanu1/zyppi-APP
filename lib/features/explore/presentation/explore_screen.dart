@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/common_widgets/catalog_image.dart';
 import 'package:zippy/core/common_widgets/primary_button.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
@@ -85,29 +86,48 @@ class ExploreScreen extends ConsumerWidget {
     }
 
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(
-            ZSpace.screen,
-            ZSpace.x3,
-            ZSpace.screen,
-            0,
+      backgroundColor: context.z.themeBg,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ZHero(
+            title: 'findProducts'.tr(),
+            subtitle: 'exploreSubtitle'.tr(),
+            art: const ZHeroArt(icon: Icons.grid_view_rounded),
+            bottomPadding: 50,
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('findProducts'.tr(), style: t.titleLarge),
-              const SizedBox(height: ZSpace.x3),
-              // Opens the real search screen; nothing is typed here.
-              ZSearchBar(
-                hint: 'searchStore'.tr(),
-                onTap: () => context.push('/searchScreen'),
+          // The search bar rides over the hero's rounded edge.
+          Transform.translate(
+            offset: const Offset(0, -26),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: ZSpace.screen),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: ZRadius.all(ZRadius.input),
+                  boxShadow: context.z.cardShadow,
+                ),
+                // Opens the real search screen; nothing is typed here.
+                child: ZSearchBar(
+                  hint: 'searchStore'.tr(),
+                  onTap: () => context.push('/searchScreen'),
+                ),
               ),
-              const SizedBox(height: ZSpace.x4),
-              Expanded(child: body),
-            ],
+            ),
           ),
-        ),
+          Expanded(
+            child: Transform.translate(
+              offset: const Offset(0, -12),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: ZSpace.screen),
+                child: MediaQuery.removePadding(
+                  context: context,
+                  removeTop: true,
+                  child: body,
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

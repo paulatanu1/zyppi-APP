@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/features/your_order/widgets/rate_sellers_card.dart';
 import 'package:zippy/core/marketplace/domain/offer.dart';
 import 'package:zippy/core/marketplace/presentation/sold_by.dart';
@@ -40,17 +41,30 @@ class OrderDetailsScreen extends ConsumerWidget {
     final orderAsync = ref.watch(orderByIdProvider(orderId));
     final z = context.z;
 
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(
-        title: Text('orderDetails'.tr()),
-        actions: [
-          TextButton(
-            onPressed: () =>
-                showHelpSheet(context, orderId: orderAsync.value?.id),
-            child: Text('help'.tr()),
-          ),
-        ],
+    final order = orderAsync.value;
+    return ZHeroScaffold(
+      title: 'orderDetails'.tr(),
+      overline: order == null ? null : '#${order.id}',
+      art: order?.status == OrderStatus.delivered
+          ? ZHeroArt(
+              background: z.surface,
+              child: Container(
+                width: 52,
+                height: 52,
+                decoration: BoxDecoration(color: z.ok, shape: BoxShape.circle),
+                child: Icon(Icons.check_rounded, color: z.onBrand, size: 32),
+              ),
+            )
+          : const ZHeroArt(icon: Icons.receipt_long_rounded),
+      trailing: TextButton.icon(
+        style: TextButton.styleFrom(
+          foregroundColor: z.headerInk,
+          backgroundColor: z.headerInk.withValues(alpha: .16),
+          shape: const StadiumBorder(),
+        ),
+        onPressed: () => showHelpSheet(context, orderId: order?.id),
+        icon: const Icon(Icons.help_outline_rounded, size: 18),
+        label: Text('help'.tr()),
       ),
       body: orderAsync.when(
         loading: () => ListView(

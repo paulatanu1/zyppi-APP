@@ -603,5 +603,6 @@
   "qualityChecked": "Quality checked",
   "notificationPrefSubtitle": "Choose what Zyppi tells you about.",
   "accountPrivacySubtitle": "Your policies, your data and your account.",
-  "savedCount": "{} saved"
+  "savedCount": "{} saved",
+  "exploreSubtitle": "Everything from your local store, by aisle."
 }
