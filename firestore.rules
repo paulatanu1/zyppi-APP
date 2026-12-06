@@ -236,6 +236,14 @@ service cloud.firestore {
 
     // Automatic-return limits (functions/src/returns/admin.ts): staff read
     // them in the admin panel; only adminSaveClaimsConfig writes.
+    // Seller details for customer invoices (customer/files.ts getInvoice);
+    // staff read and edit them in Settings, only adminSaveInvoiceConfig
+    // writes.
+    match /config/invoice {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /config/claims {
       allow read: if hasRole(['ops', 'finance', 'support']);
       allow write: if false;

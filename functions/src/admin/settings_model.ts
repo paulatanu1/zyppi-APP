@@ -203,3 +203,30 @@ export function validateAppConfig(raw: unknown): AppConfig {
     announcement: { enabled, text: announcementText, tone },
   };
 }
+
+export const INVOICE_CONFIG_DOC = "config/invoice";
+
+export interface InvoiceConfig {
+  legalName: string;
+  address: string;
+  gstin: string | null;
+  fssaiNo: string | null;
+}
+
+const GSTIN = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
+const FSSAI = /^\d{14}$/;
+
+/** Settings → Invoice details: what customer invoices print as the seller. */
+export function validateInvoiceConfig(raw: unknown): InvoiceConfig {
+  const d = obj(raw, "invoice details");
+  const gstin = optionalText(d.gstin, "GSTIN", 15)?.toUpperCase() ?? null;
+  if (gstin && !GSTIN.test(gstin)) bad("GSTIN looks wrong (15 characters, e.g. 19ABCDE1234F1Z5)");
+  const fssaiNo = optionalText(d.fssaiNo, "FSSAI number", 14);
+  if (fssaiNo && !FSSAI.test(fssaiNo)) bad("FSSAI number must be 14 digits");
+  return {
+    legalName: text(d.legalName, "Legal name", 2, 120),
+    address: text(d.address, "Registered address", 10, 300),
+    gstin,
+    fssaiNo,
+  };
+}

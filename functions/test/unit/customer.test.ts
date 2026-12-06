@@ -120,3 +120,29 @@ describe("invoicePdf", () => {
     expect(Buffer.from(bytes.slice(0, 5)).toString()).toBe("%PDF-");
   });
 });
+
+describe("validateInvoiceConfig", () => {
+  it("accepts a full, valid set and upper-cases the GSTIN", async () => {
+    const { validateInvoiceConfig } = await import("../../src/admin/settings_model");
+    expect(
+      validateInvoiceConfig({
+        legalName: "Zyppi Retail Pvt Ltd",
+        address: "12 Ranchi Road, Purulia 723101",
+        gstin: "19abcde1234f1z5",
+        fssaiNo: "12345678901234",
+      }),
+    ).toEqual({
+      legalName: "Zyppi Retail Pvt Ltd",
+      address: "12 Ranchi Road, Purulia 723101",
+      gstin: "19ABCDE1234F1Z5",
+      fssaiNo: "12345678901234",
+    });
+  });
+  it("refuses a malformed GSTIN or FSSAI number", async () => {
+    const { validateInvoiceConfig } = await import("../../src/admin/settings_model");
+    const base = { legalName: "Zyppi", address: "12 Ranchi Road, Purulia" };
+    expect(() => validateInvoiceConfig({ ...base, gstin: "12345" })).toThrow();
+    expect(() => validateInvoiceConfig({ ...base, fssaiNo: "12ab" })).toThrow();
+    expect(validateInvoiceConfig(base).gstin).toBeNull();
+  });
+});

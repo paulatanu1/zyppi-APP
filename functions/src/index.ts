@@ -44,6 +44,7 @@ export {
   adminSaveDeliverySlot,
   adminSaveDeliveryConfig,
   adminSaveAppConfig,
+  adminSaveInvoiceConfig,
 } from "./admin/settings";
 export {
   adminGetCustomerAuth,
