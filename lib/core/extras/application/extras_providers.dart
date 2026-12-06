@@ -80,3 +80,43 @@ bool storeOpenAt(PublicStore s, DateTime nowUtc) {
       ? now >= open && now < close
       : now >= open || now < close; // past midnight
 }
+
+/// Coupons the cart can suggest for an area and item total. Empty (no
+/// list) on error: typing a code still works.
+final couponSuggestionsProvider = FutureProvider.autoDispose
+    .family<List<CouponSuggestion>, (String?, int)>((ref, k) async {
+      try {
+        return await ref
+            .watch(extrasRepositoryProvider)
+            .suggestCoupons(serviceAreaId: k.$1, itemTotalPaise: k.$2);
+      } catch (_) {
+        return const [];
+      }
+    });
+
+/// "Often added with your items": partners of the cart's products (ids
+/// joined with ','), best first, minus what is already in the cart.
+final cartPairsProvider = FutureProvider.autoDispose
+    .family<List<Product>, String>((ref, joinedIds) async {
+      final inCart = joinedIds.split(',').where((s) => s.isNotEmpty).toList();
+      if (inCart.isEmpty) return const [];
+      final repo = ref.watch(extrasRepositoryProvider);
+      final ranked = <String>[];
+      for (final id in inCart.take(5)) {
+        try {
+          for (final p in await repo.boughtWith(id)) {
+            if (!inCart.contains(p) && !ranked.contains(p)) ranked.add(p);
+          }
+        } catch (_) {}
+      }
+      if (ranked.isEmpty) return const [];
+      final wanted = ranked.take(10).toList();
+      final products = await ref
+          .read(catalogRepositoryProvider)
+          .fetchProductsByIds(wanted);
+      final byId = {for (final p in products) p.id: p};
+      return [
+        for (final id in wanted)
+          if (byId[id] case final p? when p.variants.isNotEmpty) p,
+      ];
+    });

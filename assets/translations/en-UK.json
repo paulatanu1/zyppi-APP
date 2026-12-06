@@ -647,5 +647,15 @@
   "downloadInvoice": "Download invoice",
   "howWasOrderOn": "How was your order on {}?",
   "shareLiveTracking": "Share live tracking",
-  "trackingLinkCopied": "Link copied. Anyone with it can follow this order until it arrives."
+  "trackingLinkCopied": "Link copied. Anyone with it can follow this order until it arrives.",
+  "couponSaves": "Saves {} on this order",
+  "couponAddMoreShort": "Add {} more to use",
+  "oftenAddedWithItems": "Often added with your items",
+  "notifyBackInStock": "Back in stock",
+  "notifyBackInStockHint": "When an item you asked about is back.",
+  "yourData": "Your data",
+  "downloadDataExplainer": "Get your profile, saved addresses and orders as one file.",
+  "downloadMyData": "Download my data",
+  "notifyWhenOpen": "Notify me when Zyppi opens here",
+  "waitlistJoined": "We'll tell you when we open here"
 }

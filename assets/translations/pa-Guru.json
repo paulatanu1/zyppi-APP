@@ -647,5 +647,15 @@
   "downloadInvoice": "ਇਨਵੌਇਸ ਡਾਊਨਲੋਡ ਕਰੋ",
   "howWasOrderOn": "{} ਦਾ ਆਰਡਰ ਕਿਵੇਂ ਰਿਹਾ?",
   "shareLiveTracking": "ਲਾਈਵ ਟ੍ਰੈਕਿੰਗ ਸਾਂਝੀ ਕਰੋ",
-  "trackingLinkCopied": "ਲਿੰਕ ਕਾਪੀ ਹੋ ਗਿਆ। ਇਸ ਨਾਲ ਕੋਈ ਵੀ ਆਰਡਰ ਪਹੁੰਚਣ ਤੱਕ ਦੇਖ ਸਕਦਾ ਹੈ।"
+  "trackingLinkCopied": "ਲਿੰਕ ਕਾਪੀ ਹੋ ਗਿਆ। ਇਸ ਨਾਲ ਕੋਈ ਵੀ ਆਰਡਰ ਪਹੁੰਚਣ ਤੱਕ ਦੇਖ ਸਕਦਾ ਹੈ।",
+  "couponSaves": "ਇਸ ਆਰਡਰ ਤੇ {} ਬਚਾਉਂਦਾ ਹੈ",
+  "couponAddMoreShort": "ਵਰਤਣ ਲਈ {} ਹੋਰ ਜੋੜੋ",
+  "oftenAddedWithItems": "ਤੁਹਾਡੀਆਂ ਚੀਜ਼ਾਂ ਨਾਲ ਅਕਸਰ ਜੋੜਿਆ ਜਾਂਦਾ ਹੈ",
+  "notifyBackInStock": "ਦੁਬਾਰਾ ਸਟਾਕ ਵਿੱਚ",
+  "notifyBackInStockHint": "ਜਦੋਂ ਤੁਹਾਡੀ ਮੰਗੀ ਚੀਜ਼ ਵਾਪਸ ਆਵੇ।",
+  "yourData": "ਤੁਹਾਡਾ ਡਾਟਾ",
+  "downloadDataExplainer": "ਆਪਣੀ ਪ੍ਰੋਫਾਈਲ, ਸੇਵ ਕੀਤੇ ਪਤੇ ਅਤੇ ਆਰਡਰ ਇੱਕ ਫਾਈਲ ਵਿੱਚ ਪਾਓ।",
+  "downloadMyData": "ਮੇਰਾ ਡਾਟਾ ਡਾਊਨਲੋਡ ਕਰੋ",
+  "notifyWhenOpen": "ਇੱਥੇ Zyppi ਸ਼ੁਰੂ ਹੋਣ ਤੇ ਦੱਸੋ",
+  "waitlistJoined": "ਇੱਥੇ ਸ਼ੁਰੂ ਹੋਣ ਤੇ ਅਸੀਂ ਦੱਸਾਂਗੇ"
 }

@@ -51,7 +51,7 @@ service cloud.firestore {
       return [
         'phone', 'fullName', 'email', 'dob', 'gender',
         'preferredPaymentMethod', 'notifyOrderUpdates', 'notifyOffers',
-        'fcmToken', 'lang', 'createdAt', 'updatedAt'
+        'notifyBackInStock', 'fcmToken', 'lang', 'createdAt', 'updatedAt'
       ];
     }
 
@@ -79,6 +79,7 @@ service cloud.firestore {
         && profileStr(d, keys, 'fcmToken', 4096)
         && profileBool(d, keys, 'notifyOrderUpdates')
         && profileBool(d, keys, 'notifyOffers')
+        && profileBool(d, keys, 'notifyBackInStock')
         && profileTime(d, keys, 'createdAt')
         && profileTime(d, keys, 'updatedAt');
     }

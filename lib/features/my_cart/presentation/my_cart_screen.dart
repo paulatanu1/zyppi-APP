@@ -4,6 +4,9 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/extras/domain/extras_repository.dart';
+import 'package:zippy/core/extras/application/extras_providers.dart';
+import 'package:zippy/core/cart/presentation/product_rail.dart';
 import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/cart/application/cart_provider.dart';
 import 'package:zippy/core/cart/application/cart_state.dart';
@@ -146,6 +149,19 @@ class MyCartScreen extends ConsumerWidget {
         ZDeliveryProgress(
           itemTotalPaise: cart.bill.itemTotalPaise,
           delivery: cart.delivery,
+        ),
+        ProductRail(
+          title: 'oftenAddedWithItems'.tr(),
+          padding: 0,
+          products:
+              ref
+                  .watch(
+                    cartPairsProvider(
+                      cart.lines.map((l) => l.product.id).toSet().join(','),
+                    ),
+                  )
+                  .value ??
+              const [],
         ),
         const SizedBox(height: ZSpace.x3),
         IntrinsicHeight(
@@ -781,7 +797,96 @@ class _CouponFieldState extends ConsumerState<_CouponField> {
               style: t.bodySmall!.copyWith(color: z.danger),
             ),
           ),
+        for (final s
+            in ref
+                    .watch(
+                      couponSuggestionsProvider((
+                        ref.watch(currentLocation).serviceArea?.id,
+                        itemTotalPaise,
+                      )),
+                    )
+                    .value ??
+                const <CouponSuggestion>[])
+          Padding(
+            padding: const EdgeInsets.only(top: ZSpace.x3),
+            child: _CouponSuggestionRow(
+              suggestion: s,
+              itemTotalPaise: itemTotalPaise,
+              onApply: _applying
+                  ? null
+                  : () {
+                      _controller.text = s.code;
+                      _apply();
+                    },
+            ),
+          ),
       ],
+    );
+  }
+}
+
+/// A suggested coupon as a dashed ticket: code, what it's for, and either
+/// "Saves ₹30" or "Add ₹40 more" with APPLY.
+class _CouponSuggestionRow extends StatelessWidget {
+  const _CouponSuggestionRow({
+    required this.suggestion,
+    required this.itemTotalPaise,
+    required this.onApply,
+  });
+
+  final CouponSuggestion suggestion;
+  final int itemTotalPaise;
+  final VoidCallback? onApply;
+
+  @override
+  Widget build(BuildContext context) {
+    final z = context.z;
+    final t = Theme.of(context).textTheme;
+    final short = suggestion.minOrderPaise - itemTotalPaise;
+    return Container(
+      padding: const EdgeInsets.all(ZSpace.x3),
+      decoration: BoxDecoration(
+        color: z.brandSoft,
+        borderRadius: ZRadius.all(ZRadius.control),
+        border: Border.all(color: z.brand.withValues(alpha: .35)),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  suggestion.code,
+                  style: t.labelLarge!.copyWith(
+                    color: z.brandText,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 1,
+                  ),
+                ),
+                if (suggestion.description.isNotEmpty)
+                  Text(
+                    suggestion.description,
+                    style: t.bodySmall!.copyWith(color: z.ink2),
+                  ),
+                Text(
+                  short > 0
+                      ? 'couponAddMoreShort'.tr(args: [rupees(short)])
+                      : 'couponSaves'.tr(args: [rupees(suggestion.savesPaise)]),
+                  style: t.labelSmall!.copyWith(
+                    color: short > 0 ? z.ink2 : z.ok,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          TextButton(
+            onPressed: short > 0 ? null : onApply,
+            child: Text('applyCoupon'.tr().toUpperCase()),
+          ),
+        ],
+      ),
     );
   }
 }
