@@ -608,5 +608,6 @@
   "greetMorning": "सुप्रभात, {}",
   "greetAfternoon": "नमस्ते, {}",
   "greetEvening": "शुभ संध्या, {}",
-  "savingOnOrder": "इस ऑर्डर पर आप {} बचा रहे हैं"
+  "savingOnOrder": "इस ऑर्डर पर आप {} बचा रहे हैं",
+  "ordersSubtitle": "किसी भी ऑर्डर को ट्रैक करें, दोबारा ऑर्डर करें या मदद लें।"
 }

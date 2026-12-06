@@ -608,5 +608,6 @@
   "greetMorning": "Good morning, {}",
   "greetAfternoon": "Good afternoon, {}",
   "greetEvening": "Good evening, {}",
-  "savingOnOrder": "You're saving {} on this order"
+  "savingOnOrder": "You're saving {} on this order",
+  "ordersSubtitle": "Track, reorder or get help with any order."
 }

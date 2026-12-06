@@ -175,7 +175,7 @@ class OrderTrackingScreen extends ConsumerWidget {
               offset: const Offset(0, -ZRadius.sheet),
               child: Container(
                 decoration: BoxDecoration(
-                  color: z.surface,
+                  color: z.themeBg,
                   borderRadius: ZRadius.sheetTop,
                 ),
                 padding: EdgeInsets.fromLTRB(
@@ -267,127 +267,164 @@ class _SheetContent extends StatelessWidget {
     final eta = _etaText(order);
     final current = _timeline.indexOf(order.status);
     final itemCount = order.items.fold<int>(0, (s, i) => s + i.quantity);
-    final (badgeBg, badgeFg) = switch (order.status) {
-      OrderStatus.outForDelivery => (z.warnSoft, z.warn),
-      OrderStatus.delivered => (z.okSoft, z.ok),
-      OrderStatus.cancelled => (z.dangerSoft, z.danger),
-      _ => (z.brandSoft, z.brandText),
+    // On the purple ETA card: a translucent pill with a live dot.
+    final badgeBg = z.headerInk.withValues(alpha: .16);
+    final badgeFg = z.headerInk;
+    final dot = switch (order.status) {
+      OrderStatus.delivered => z.ok,
+      OrderStatus.cancelled => z.danger,
+      _ => z.deal,
     };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (eta != null) ...[
-                    Text(
-                      'arrivingIn'.tr(),
-                      style: t.labelSmall!.copyWith(
-                        color: z.ink3,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    Text(eta, style: t.displaySmall),
-                  ] else
-                    Text(_statusLabel(order.status), style: t.headlineSmall),
-                ],
-              ),
-            ),
-            const SizedBox(width: ZSpace.x2),
-            Flexible(
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: ZSpace.x3,
-                  vertical: ZSpace.x1 + 2,
-                ),
-                decoration: BoxDecoration(
-                  color: badgeBg,
-                  borderRadius: ZRadius.all(ZRadius.chip),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.circle, size: 8, color: badgeFg),
-                    const SizedBox(width: ZSpace.x1),
-                    Flexible(
-                      child: Text(
-                        _statusLabel(order.status),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: t.labelMedium!.copyWith(
-                          color: badgeFg,
-                          fontWeight: FontWeight.w800,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
-        ),
-        if (order.status == OrderStatus.placed ||
-            order.status == OrderStatus.packed)
-          _PickupProgressLine(orderId: order.id),
-        const SizedBox(height: ZSpace.x4),
-        if (order.status == OrderStatus.cancelled)
-          Container(
-            padding: const EdgeInsets.all(ZSpace.x3),
-            decoration: BoxDecoration(
-              color: z.dangerSoft,
-              borderRadius: ZRadius.all(ZRadius.card),
-            ),
-            child: Text(
-              'orderCancelledInfo'.tr(),
-              style: t.bodyMedium!.copyWith(color: z.danger),
-            ),
-          )
-        else
-          // 4 bars + labels; the current step's bar is half filled.
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              for (var i = 0; i < _timeline.length; i++) ...[
-                if (i > 0) const SizedBox(width: ZSpace.x2),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      ClipRRect(
-                        borderRadius: ZRadius.all(ZRadius.badge),
-                        child: LinearProgressIndicator(
-                          value: i < current
-                              ? 1
-                              : i == current
-                              ? (order.status == OrderStatus.delivered ? 1 : .5)
-                              : 0,
-                          minHeight: 6,
-                          color: z.brand,
-                          backgroundColor: z.surface3,
-                        ),
-                      ),
-                      const SizedBox(height: ZSpace.x2),
-                      Text(
-                        _statusLabel(_timeline[i]),
-                        style: t.labelMedium!.copyWith(
-                          color: i <= current ? z.ink : z.ink3,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ],
-          ),
-        const SizedBox(height: ZSpace.x5),
         Container(
           padding: const EdgeInsets.all(ZSpace.x4),
           decoration: BoxDecoration(
+            gradient: z.heroGradient,
+            borderRadius: ZRadius.all(ZRadius.card),
+            boxShadow: z.cardShadow,
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (eta != null) ...[
+                          Text(
+                            'arrivingIn'.tr(),
+                            style: t.labelSmall!.copyWith(
+                              color: z.headerInk2,
+                              letterSpacing: 1.1,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          Text(
+                            eta,
+                            style: t.displaySmall!.copyWith(
+                              color: z.headerInk,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ] else
+                          Text(
+                            _statusLabel(order.status),
+                            style: t.headlineSmall!.copyWith(
+                              color: z.headerInk,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: ZSpace.x2),
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: ZSpace.x3,
+                        vertical: ZSpace.x1 + 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeBg,
+                        borderRadius: ZRadius.all(ZRadius.chip),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.circle, size: 8, color: dot),
+                          const SizedBox(width: ZSpace.x1),
+                          Flexible(
+                            child: Text(
+                              _statusLabel(order.status),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelMedium!.copyWith(
+                                color: badgeFg,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              if (order.status == OrderStatus.placed ||
+                  order.status == OrderStatus.packed)
+                _PickupProgressLine(orderId: order.id),
+              const SizedBox(height: ZSpace.x4),
+              if (order.status == OrderStatus.cancelled)
+                Container(
+                  padding: const EdgeInsets.all(ZSpace.x3),
+                  decoration: BoxDecoration(
+                    color: z.dangerSoft,
+                    borderRadius: ZRadius.all(ZRadius.card),
+                  ),
+                  child: Text(
+                    'orderCancelledInfo'.tr(),
+                    style: t.bodyMedium!.copyWith(color: z.danger),
+                  ),
+                )
+              else
+                // 4 bars + labels; the current step's bar is half filled.
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (var i = 0; i < _timeline.length; i++) ...[
+                      if (i > 0) const SizedBox(width: ZSpace.x2),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            ClipRRect(
+                              borderRadius: ZRadius.all(ZRadius.badge),
+                              child: LinearProgressIndicator(
+                                value: i < current
+                                    ? 1
+                                    : i == current
+                                    ? (order.status == OrderStatus.delivered
+                                          ? 1
+                                          : .5)
+                                    : 0,
+                                minHeight: 6,
+                                color: z.headerInk,
+                                backgroundColor: z.headerInk.withValues(
+                                  alpha: .22,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: ZSpace.x2),
+                            Text(
+                              _statusLabel(_timeline[i]),
+                              style: t.labelMedium!.copyWith(
+                                color: i <= current
+                                    ? z.headerInk
+                                    : z.headerInk2,
+                                fontWeight: i <= current
+                                    ? FontWeight.w800
+                                    : FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: ZSpace.x3),
+        Container(
+          padding: const EdgeInsets.all(ZSpace.x4),
+          decoration: BoxDecoration(
+            color: z.surface,
             boxShadow: z.cardShadow,
             borderRadius: ZRadius.all(ZRadius.card),
           ),
@@ -456,9 +493,11 @@ class _SheetContent extends StatelessWidget {
         ),
         const SizedBox(height: ZSpace.x3),
         Material(
-          color: z.surface2,
+          color: z.surface,
           borderRadius: ZRadius.all(ZRadius.card),
           clipBehavior: Clip.antiAlias,
+          elevation: 0,
+          shadowColor: z.shadow,
           child: InkWell(
             onTap: () =>
                 context.push('/orderDetailsScreen?orderId=${order.id}'),
@@ -473,7 +512,7 @@ class _SheetContent extends StatelessWidget {
                       margin: const EdgeInsets.only(right: ZSpace.x1),
                       padding: const EdgeInsets.all(ZSpace.x1),
                       decoration: BoxDecoration(
-                        color: z.surface,
+                        color: z.surface2,
                         borderRadius: ZRadius.all(ZRadius.control),
                       ),
                       child: CatalogImage(
@@ -531,13 +570,13 @@ class _PickupProgressLine extends ConsumerWidget {
       padding: const EdgeInsets.only(top: ZSpace.x2),
       child: Row(
         children: [
-          Icon(Icons.storefront_outlined, size: 18, color: z.brandText),
+          Icon(Icons.storefront_outlined, size: 18, color: z.headerInk),
           const SizedBox(width: ZSpace.x2),
           Expanded(
             child: Text(
               text,
               style: Theme.of(context).textTheme.bodyMedium!
-                  .copyWith(color: z.ink2),
+                  .copyWith(color: z.headerInk2),
             ),
           ),
         ],

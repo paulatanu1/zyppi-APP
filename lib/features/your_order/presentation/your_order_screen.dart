@@ -1,6 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/common_widgets/price_tag.dart';
 import 'package:zippy/core/domain/order.dart';
 import 'package:zippy/core/domain/order_status.dart';
@@ -61,9 +62,10 @@ class _YourOrderScreenState extends ConsumerState<YourOrderScreen> {
       ),
     );
 
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(title: Text('yourOrder'.tr())),
+    return ZHeroScaffold(
+      title: 'yourOrder'.tr(),
+      icon: Icons.receipt_long_rounded,
+      subtitle: 'ordersSubtitle'.tr(),
       body: SafeArea(
         top: false,
         child: Column(
