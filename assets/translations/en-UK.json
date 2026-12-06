@@ -607,5 +607,6 @@
   "exploreSubtitle": "Everything from your local store, by aisle.",
   "greetMorning": "Good morning, {}",
   "greetAfternoon": "Good afternoon, {}",
-  "greetEvening": "Good evening, {}"
+  "greetEvening": "Good evening, {}",
+  "savingOnOrder": "You're saving {} on this order"
 }

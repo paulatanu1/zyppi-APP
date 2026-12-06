@@ -607,5 +607,6 @@
   "exploreSubtitle": "आपके पास की दुकान का सब कुछ, श्रेणी के अनुसार।",
   "greetMorning": "सुप्रभात, {}",
   "greetAfternoon": "नमस्ते, {}",
-  "greetEvening": "शुभ संध्या, {}"
+  "greetEvening": "शुभ संध्या, {}",
+  "savingOnOrder": "इस ऑर्डर पर आप {} बचा रहे हैं"
 }

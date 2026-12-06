@@ -4,6 +4,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/cart/application/cart_provider.dart';
 import 'package:zippy/core/cart/application/cart_state.dart';
 import 'package:zippy/core/domain/coupon.dart';
@@ -31,44 +32,23 @@ class MyCartScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cart = ref.watch(cartProvider);
-    final t = Theme.of(context).textTheme;
     final hasLines =
         !cart.loading && cart.error == null && cart.lines.isNotEmpty;
     final itemCount = cart.lines.fold<int>(0, (sum, l) => sum + l.quantity);
 
-    return Scaffold(
-      backgroundColor: context.z.bg,
-      appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('yourCart'.tr()),
-            if (hasLines)
-              Text(
-                '${'itemCount'.plural(itemCount)} · ${'deliveryEta'.tr()}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: t.bodySmall,
-              ),
-          ],
-        ),
-        actions: [
-          if (hasLines && cart.bill.savingsPaise > 0)
-            Padding(
-              padding: const EdgeInsets.only(right: ZSpace.screen),
-              // Shrinks rather than pushing the title off at large text.
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 150),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: _SavePill(savingsPaise: cart.bill.savingsPaise),
-                ),
-              ),
-            ),
-        ],
-      ),
+    return ZHeroScaffold(
+      title: 'yourCart'.tr(),
+      subtitle: hasLines
+          ? '${'itemCount'.plural(itemCount)} · ${'deliveryEta'.tr()}'
+          : null,
+      icon: Icons.shopping_bag_outlined,
+      heroBottom: hasLines && cart.bill.savingsPaise > 0
+          ? ZHeroBanner(
+              text: 'savingOnOrder'.tr(args: [rupees(cart.bill.savingsPaise)]),
+            )
+          : null,
       body: _body(context, ref, cart),
-      bottomNavigationBar: hasLines ? _CheckoutSheet(cart: cart) : null,
+      bottomBar: hasLines ? _CheckoutSheet(cart: cart) : null,
     );
   }
 
@@ -129,7 +109,7 @@ class MyCartScreen extends ConsumerWidget {
     return ListView(
       padding: const EdgeInsets.fromLTRB(
         ZSpace.screen,
-        ZSpace.x2,
+        ZSpace.screen,
         ZSpace.screen,
         ZSpace.x4,
       ),
@@ -230,30 +210,6 @@ class _IconTile extends StatelessWidget {
     ),
     child: Icon(icon, color: fg, size: 20),
   );
-}
-
-/// "You save ₹50" next to the title.
-class _SavePill extends StatelessWidget {
-  const _SavePill({required this.savingsPaise});
-
-  final int savingsPaise;
-
-  @override
-  Widget build(BuildContext context) {
-    final z = context.z;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: z.okSoft,
-        borderRadius: ZRadius.all(ZRadius.chip),
-      ),
-      child: Text(
-        'youSave'.tr(args: [rupees(savingsPaise)]),
-        style: Theme.of(context).textTheme.labelMedium!
-            .copyWith(color: z.ok, fontWeight: FontWeight.w800),
-      ),
-    );
-  }
 }
 
 /// "DELIVER TO · HOME / Ranchi Road, Purulia · Change" (opens the same
