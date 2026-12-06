@@ -470,3 +470,66 @@ class ZPageCard extends StatelessWidget {
     );
   }
 }
+
+/// Like [ZThemePage] for screens that bring their own scrolling [body]
+/// (a ListView, an async `when`, a RefreshIndicator): the [ZHero] stays
+/// put and the body rides 22 pt up over its rounded edge on the lilac page.
+class ZHeroScaffold extends StatelessWidget {
+  const ZHeroScaffold({
+    super.key,
+    required this.title,
+    required this.body,
+    this.subtitle,
+    this.overline,
+    this.icon,
+    this.art,
+    this.trailing,
+    this.heroBottom,
+    this.bottomBar,
+    this.floatingActionButton,
+    this.onBack,
+  });
+
+  final String title;
+  final String? subtitle, overline;
+
+  /// Shorthand for `art: ZHeroArt(icon: icon)`.
+  final IconData? icon;
+  final Widget? art, trailing, heroBottom;
+  final Widget body;
+  final Widget? bottomBar, floatingActionButton;
+  final VoidCallback? onBack;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: context.z.themeBg,
+      bottomNavigationBar: bottomBar,
+      floatingActionButton: floatingActionButton,
+      body: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ZHero(
+            title: title,
+            subtitle: subtitle,
+            overline: overline,
+            trailing: trailing,
+            bottom: heroBottom,
+            onBack: onBack,
+            art: art ?? (icon == null ? null : ZHeroArt(icon: icon)),
+          ),
+          Expanded(
+            child: Transform.translate(
+              offset: const Offset(0, -22),
+              child: MediaQuery.removePadding(
+                context: context,
+                removeTop: true,
+                child: body,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

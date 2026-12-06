@@ -600,5 +600,8 @@
   "guestKeepsFavourites": "Favourites and Buy again",
   "guestKeepsOffers": "Offers made for you",
   "nextStep": "Next",
-  "qualityChecked": "Quality checked"
+  "qualityChecked": "Quality checked",
+  "notificationPrefSubtitle": "Choose what Zyppi tells you about.",
+  "accountPrivacySubtitle": "Your policies, your data and your account.",
+  "savedCount": "{} saved"
 }

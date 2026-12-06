@@ -600,5 +600,8 @@
   "guestKeepsFavourites": "ਮਨਪਸੰਦ ਅਤੇ ਦੁਬਾਰਾ ਖਰੀਦੋ",
   "guestKeepsOffers": "ਤੁਹਾਡੇ ਲਈ ਪੇਸ਼ਕਸ਼ਾਂ",
   "nextStep": "ਅੱਗੇ",
-  "qualityChecked": "ਗੁਣਵੱਤਾ ਜਾਂਚੀ ਗਈ"
+  "qualityChecked": "ਗੁਣਵੱਤਾ ਜਾਂਚੀ ਗਈ",
+  "notificationPrefSubtitle": "ਚੁਣੋ ਕਿ Zyppi ਤੁਹਾਨੂੰ ਕਿਸ ਬਾਰੇ ਦੱਸੇ।",
+  "accountPrivacySubtitle": "ਤੁਹਾਡੀਆਂ ਨੀਤੀਆਂ, ਤੁਹਾਡਾ ਡਾਟਾ ਅਤੇ ਤੁਹਾਡਾ ਖਾਤਾ।",
+  "savedCount": "{} ਸੇਵ"
 }

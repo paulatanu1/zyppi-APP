@@ -27,33 +27,27 @@ class NotificationsScreen extends ConsumerWidget {
         .map((n) => n.id)
         .toList();
 
-    return Stack(
-      children: [
-        SettingsScaffold<List<AppNotification>>(
-          title: 'notifications'.tr(),
-          async: async,
-          onRetry: () => ref.invalidate(notificationsProvider),
-          builder: (items) =>
-              items.isEmpty ? const _Empty() : _List(items: items),
-        ),
-        if (unread.isNotEmpty)
-          Positioned(
-            top: MediaQuery.paddingOf(context).top,
-            right: ZSpace.x2,
-            child: SizedBox(
-              height: kToolbarHeight,
-              child: Center(
-                child: TextButton(
-                  onPressed: () => ref
-                      .read(notificationsRepositoryProvider)
-                      .markAllRead(unread)
-                      .catchError(showError),
-                  child: Text('markAllRead'.tr()),
-                ),
+    final z = context.z;
+    return SettingsScaffold<List<AppNotification>>(
+      title: 'notifications'.tr(),
+      icon: Icons.notifications_none_rounded,
+      async: async,
+      onRetry: () => ref.invalidate(notificationsProvider),
+      trailing: unread.isEmpty
+          ? null
+          : TextButton(
+              style: TextButton.styleFrom(
+                foregroundColor: z.headerInk,
+                backgroundColor: z.headerInk.withValues(alpha: .16),
+                shape: const StadiumBorder(),
               ),
+              onPressed: () => ref
+                  .read(notificationsRepositoryProvider)
+                  .markAllRead(unread)
+                  .catchError(showError),
+              child: Text('markAllRead'.tr()),
             ),
-          ),
-      ],
+      builder: (items) => items.isEmpty ? const _Empty() : _List(items: items),
     );
   }
 }

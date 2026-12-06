@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/common_widgets/catalog_image.dart';
 import 'package:zippy/core/common_widgets/section_card.dart';
 import 'package:zippy/core/domain/order.dart';
@@ -52,11 +53,10 @@ class ReportProblemScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final z = context.z;
     final order = ref.watch(orderByIdProvider(orderId));
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(title: Text('reportProblem'.tr())),
+    return ZHeroScaffold(
+      title: 'reportProblem'.tr(),
+      icon: Icons.support_agent_rounded,
       body: order.when(
         loading: () => ListView(
           padding: const EdgeInsets.all(ZSpace.screen),

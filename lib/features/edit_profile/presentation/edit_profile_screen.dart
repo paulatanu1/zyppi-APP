@@ -297,7 +297,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         statusBarColor: Colors.transparent,
       ),
       child: Scaffold(
-        backgroundColor: z.bg,
+        backgroundColor: z.themeBg,
         appBar: _loadedProfile == null
             ? AppBar(title: Text('editProfile'.tr()))
             : null,
@@ -307,7 +307,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   }
 }
 
-/// Edit profile B: the pink header band (back · "Edit profile" · Save,
+/// Edit profile B: the purple header band (back · "Edit profile" · Save,
 /// initials avatar, name and email) with a stats card floating over its
 /// rounded bottom.
 class _ProfileHeader extends ConsumerWidget {
