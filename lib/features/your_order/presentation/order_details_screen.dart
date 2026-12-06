@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zippy/core/widgets/z_hero.dart';
+import 'package:zippy/features/your_order/widgets/order_extras.dart';
 import 'package:zippy/features/your_order/widgets/rate_sellers_card.dart';
 import 'package:zippy/core/marketplace/domain/offer.dart';
 import 'package:zippy/core/marketplace/presentation/sold_by.dart';
@@ -250,6 +251,10 @@ class _OrderDetailsBody extends ConsumerWidget {
           ),
         ),
         if (order.status == OrderStatus.delivered) ...[
+          const SizedBox(height: ZSpace.x3),
+          RateOrderCard(order: order),
+          const SizedBox(height: ZSpace.x3),
+          InvoiceButton(orderId: order.id),
           const SizedBox(height: ZSpace.x3),
           ClaimStatusCard(order: order),
           const SizedBox(height: ZSpace.x3),

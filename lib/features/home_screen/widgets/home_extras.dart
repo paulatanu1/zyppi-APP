@@ -1,6 +1,9 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zippy/features/your_order/widgets/order_extras.dart';
+import 'package:zippy/features/your_order/application/orders_provider.dart';
+import 'package:zippy/core/domain/order_status.dart';
 import 'package:zippy/core/extras/application/extras_providers.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_motion.dart';
@@ -197,6 +200,46 @@ class _OpenPill extends StatelessWidget {
         style: Theme.of(context).textTheme.labelSmall!.copyWith(
           color: open ? z.ok : z.danger,
           fontWeight: FontWeight.w800,
+        ),
+      ),
+    );
+  }
+}
+
+/// "How was your order on Fri, 4 Dec?": the latest delivered order from
+/// the last 3 days that hasn't been rated. Hidden otherwise.
+class RateLastOrderCard extends ConsumerWidget {
+  const RateLastOrderCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final orders = ref.watch(ordersProvider).value ?? const [];
+    final cutoff = DateTime.now().subtract(const Duration(days: 3));
+    final order = orders
+        .where(
+          (o) =>
+              o.status == OrderStatus.delivered &&
+              o.ratingStars == null &&
+              (o.deliveredAt ?? o.placedAt).isAfter(cutoff),
+        )
+        .firstOrNull;
+    if (order == null) return const SizedBox.shrink();
+    final day = DateFormat(
+      'EEE, d MMM',
+      context.locale.toString(),
+    ).format((order.deliveredAt ?? order.placedAt).toLocal());
+    return ZEntrance(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(
+          ZSpace.screen,
+          0,
+          ZSpace.screen,
+          ZSpace.x4,
+        ),
+        child: RateOrderCard(
+          key: ValueKey(order.id),
+          order: order,
+          title: 'howWasOrderOn'.tr(args: [day]),
         ),
       ),
     );

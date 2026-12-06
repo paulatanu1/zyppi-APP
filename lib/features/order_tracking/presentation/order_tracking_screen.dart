@@ -1,7 +1,11 @@
 import 'package:easy_localization/easy_localization.dart';
+import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/features/checkout/widgets/delivery_instructions_card.dart';
+import 'package:zippy/core/extras/application/extras_providers.dart';
 import 'package:zippy/features/order_tracking/widgets/delivery_extras.dart';
 import 'package:zippy/features/order_tracking/data/delivery_info_repository.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zippy/core/common_widgets/catalog_image.dart';
@@ -542,6 +546,31 @@ class _SheetContent extends StatelessWidget {
             ),
           ),
         ),
+        if (order.deliveryInstructions.isNotEmpty) ...[
+          const SizedBox(height: ZSpace.x3),
+          Wrap(
+            spacing: ZSpace.x2,
+            runSpacing: ZSpace.x2,
+            children: [
+              for (final key in order.deliveryInstructions)
+                Chip(
+                  avatar: Icon(
+                    Icons.info_outline_rounded,
+                    size: 16,
+                    color: z.brandText,
+                  ),
+                  label: Text(deliveryInstructionLabel(key)),
+                  backgroundColor: z.surface,
+                  side: BorderSide(color: z.line),
+                ),
+            ],
+          ),
+        ],
+        if (order.status != OrderStatus.delivered &&
+            order.status != OrderStatus.cancelled) ...[
+          const SizedBox(height: ZSpace.x3),
+          ShareTrackingButton(orderId: order.id),
+        ],
         if (order.status == OrderStatus.placed)
           CancelOrderButton(orderId: order.id),
       ],
@@ -583,4 +612,46 @@ class _PickupProgressLine extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// "Share live tracking": copies a link anyone can open to follow this
+/// order until shortly after it arrives (createTrackingLink).
+class ShareTrackingButton extends ConsumerStatefulWidget {
+  const ShareTrackingButton({super.key, required this.orderId});
+
+  final String orderId;
+
+  @override
+  ConsumerState<ShareTrackingButton> createState() =>
+      _ShareTrackingButtonState();
+}
+
+class _ShareTrackingButtonState extends ConsumerState<ShareTrackingButton> {
+  bool _busy = false;
+
+  Future<void> _share() async {
+    setState(() => _busy = true);
+    try {
+      final url = await ref
+          .read(extrasRepositoryProvider)
+          .trackingLink(widget.orderId);
+      await Clipboard.setData(ClipboardData(text: url));
+      showSuccessToast(message: 'trackingLinkCopied'.tr());
+    } catch (e) {
+      showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    style: OutlinedButton.styleFrom(
+      minimumSize: const Size.fromHeight(ZSize.button),
+      backgroundColor: context.z.surface,
+    ),
+    onPressed: _busy ? null : _share,
+    icon: const Icon(Icons.share_location_rounded),
+    label: Text('shareLiveTracking'.tr()),
+  );
 }

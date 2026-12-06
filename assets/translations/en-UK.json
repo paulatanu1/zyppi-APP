@@ -631,5 +631,21 @@
   "oftenBoughtTogether": "Often bought together",
   "notifyMe": "Notify me",
   "notifyMeOn": "We'll notify you",
-  "notifyMeSet": "We'll let you know when it's back."
+  "notifyMeSet": "We'll let you know when it's back.",
+  "deliveryInstructions": "Delivery instructions",
+  "deliveryInstructionsHint": "Your delivery partner sees these.",
+  "instrNoDoorbell": "No doorbell",
+  "instrLeaveAtDoor": "Leave at door",
+  "instrCallOnArrival": "Call on arrival",
+  "instrPetAtHome": "Pet at home",
+  "howWasYourOrder": "How was your order?",
+  "ratedOrderThanks": "Thanks! You rated it {}/5",
+  "rateStars": {
+    "one": "{} star",
+    "other": "{} stars"
+  },
+  "downloadInvoice": "Download invoice",
+  "howWasOrderOn": "How was your order on {}?",
+  "shareLiveTracking": "Share live tracking",
+  "trackingLinkCopied": "Link copied. Anyone with it can follow this order until it arrives."
 }

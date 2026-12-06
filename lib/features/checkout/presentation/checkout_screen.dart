@@ -10,6 +10,7 @@ import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_motion.dart';
 import 'package:zippy/features/checkout/application/checkout_provider.dart';
 import 'package:zippy/features/checkout/application/checkout_state.dart';
+import 'package:zippy/features/checkout/widgets/delivery_instructions_card.dart';
 import 'package:zippy/features/checkout/widgets/address_card.dart';
 import 'package:zippy/core/common_widgets/section_card.dart';
 import 'package:zippy/features/checkout/widgets/checkout_steps.dart';
@@ -105,6 +106,7 @@ class CheckoutScreen extends ConsumerWidget {
                   ),
                   const SizedBox(height: ZSpace.x3),
                   ContentFade(child: _timeSection(state, notifier)),
+
                   if (balance > 0) ...[
                     const SizedBox(height: ZSpace.x3),
                     ZEntrance(
@@ -135,6 +137,16 @@ class CheckoutScreen extends ConsumerWidget {
                         onSelect: notifier.selectPaymentMethod,
                       ),
                     ),
+                  const SizedBox(height: ZSpace.x3),
+                  ZEntrance(
+                    index: 4,
+                    child: DeliveryInstructionsCard(
+                      selected: state.deliveryInstructions,
+                      onToggle: state.placingOrder
+                          ? (_) {}
+                          : notifier.toggleInstruction,
+                    ),
+                  ),
                 ],
               ),
             ),

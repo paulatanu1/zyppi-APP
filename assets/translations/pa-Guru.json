@@ -631,5 +631,21 @@
   "oftenBoughtTogether": "ਅਕਸਰ ਇਕੱਠੇ ਖਰੀਦੇ ਜਾਂਦੇ ਹਨ",
   "notifyMe": "ਮੈਨੂੰ ਦੱਸੋ",
   "notifyMeOn": "ਅਸੀਂ ਤੁਹਾਨੂੰ ਦੱਸਾਂਗੇ",
-  "notifyMeSet": "ਵਾਪਸ ਆਉਂਦੇ ਹੀ ਅਸੀਂ ਦੱਸ ਦੇਵਾਂਗੇ।"
+  "notifyMeSet": "ਵਾਪਸ ਆਉਂਦੇ ਹੀ ਅਸੀਂ ਦੱਸ ਦੇਵਾਂਗੇ।",
+  "deliveryInstructions": "ਡਿਲੀਵਰੀ ਹਦਾਇਤਾਂ",
+  "deliveryInstructionsHint": "ਤੁਹਾਡਾ ਡਿਲੀਵਰੀ ਪਾਰਟਨਰ ਇਹ ਦੇਖੇਗਾ।",
+  "instrNoDoorbell": "ਡੋਰਬੈੱਲ ਨਾ ਵਜਾਓ",
+  "instrLeaveAtDoor": "ਦਰਵਾਜ਼ੇ ਤੇ ਛੱਡ ਦਿਓ",
+  "instrCallOnArrival": "ਪਹੁੰਚ ਕੇ ਕਾਲ ਕਰੋ",
+  "instrPetAtHome": "ਘਰ ਵਿੱਚ ਪਾਲਤੂ ਜਾਨਵਰ ਹੈ",
+  "howWasYourOrder": "ਤੁਹਾਡਾ ਆਰਡਰ ਕਿਵੇਂ ਰਿਹਾ?",
+  "ratedOrderThanks": "ਧੰਨਵਾਦ! ਤੁਸੀਂ {}/5 ਦਿੱਤਾ",
+  "rateStars": {
+    "one": "{} ਸਟਾਰ",
+    "other": "{} ਸਟਾਰ"
+  },
+  "downloadInvoice": "ਇਨਵੌਇਸ ਡਾਊਨਲੋਡ ਕਰੋ",
+  "howWasOrderOn": "{} ਦਾ ਆਰਡਰ ਕਿਵੇਂ ਰਿਹਾ?",
+  "shareLiveTracking": "ਲਾਈਵ ਟ੍ਰੈਕਿੰਗ ਸਾਂਝੀ ਕਰੋ",
+  "trackingLinkCopied": "ਲਿੰਕ ਕਾਪੀ ਹੋ ਗਿਆ। ਇਸ ਨਾਲ ਕੋਈ ਵੀ ਆਰਡਰ ਪਹੁੰਚਣ ਤੱਕ ਦੇਖ ਸਕਦਾ ਹੈ।"
 }

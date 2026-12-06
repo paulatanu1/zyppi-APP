@@ -137,6 +137,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                     data: (data) => [
                       // The user's own past buys come first.
                       const SliverToBoxAdapter(child: DeliveredTodayStrip()),
+                      const SliverToBoxAdapter(child: RateLastOrderCard()),
                       const SliverToBoxAdapter(child: BuyAgainSection()),
                       // Worked out from the catalog (no admin setup).
                       const SliverToBoxAdapter(child: PriceStoreSection()),

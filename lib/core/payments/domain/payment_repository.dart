@@ -31,6 +31,7 @@ abstract class PaymentRepository {
     required String deliverySlotId,
     String? couponCode,
     int tipPaise = 0,
+    List<String> deliveryInstructions = const [],
     bool useWallet = false,
     int? walletBalancePaise,
     int? expectedTotalPaise,

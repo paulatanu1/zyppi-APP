@@ -631,5 +631,21 @@
   "oftenBoughtTogether": "अक्सर साथ खरीदे जाते हैं",
   "notifyMe": "मुझे बताएँ",
   "notifyMeOn": "हम आपको बताएँगे",
-  "notifyMeSet": "वापस आते ही हम बता देंगे।"
+  "notifyMeSet": "वापस आते ही हम बता देंगे।",
+  "deliveryInstructions": "डिलीवरी निर्देश",
+  "deliveryInstructionsHint": "आपके डिलीवरी पार्टनर इन्हें देखेंगे।",
+  "instrNoDoorbell": "डोरबेल न बजाएँ",
+  "instrLeaveAtDoor": "दरवाज़े पर छोड़ दें",
+  "instrCallOnArrival": "पहुँचकर कॉल करें",
+  "instrPetAtHome": "घर पर पालतू जानवर है",
+  "howWasYourOrder": "आपका ऑर्डर कैसा रहा?",
+  "ratedOrderThanks": "धन्यवाद! आपने {}/5 दिया",
+  "rateStars": {
+    "one": "{} स्टार",
+    "other": "{} स्टार"
+  },
+  "downloadInvoice": "इनवॉइस डाउनलोड करें",
+  "howWasOrderOn": "{} का ऑर्डर कैसा रहा?",
+  "shareLiveTracking": "लाइव ट्रैकिंग शेयर करें",
+  "trackingLinkCopied": "लिंक कॉपी हो गया। इससे कोई भी ऑर्डर पहुँचने तक उसे देख सकता है।"
 }

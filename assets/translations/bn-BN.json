@@ -631,5 +631,21 @@
   "oftenBoughtTogether": "প্রায়ই একসাথে কেনা হয়",
   "notifyMe": "আমাকে জানান",
   "notifyMeOn": "আমরা আপনাকে জানাব",
-  "notifyMeSet": "ফিরে এলে আমরা জানিয়ে দেব।"
+  "notifyMeSet": "ফিরে এলে আমরা জানিয়ে দেব।",
+  "deliveryInstructions": "ডেলিভারি নির্দেশনা",
+  "deliveryInstructionsHint": "আপনার ডেলিভারি পার্টনার এগুলো দেখবেন।",
+  "instrNoDoorbell": "ডোরবেল নয়",
+  "instrLeaveAtDoor": "দরজায় রেখে দিন",
+  "instrCallOnArrival": "পৌঁছে ফোন করুন",
+  "instrPetAtHome": "বাড়িতে পোষা প্রাণী আছে",
+  "howWasYourOrder": "আপনার অর্ডার কেমন ছিল?",
+  "ratedOrderThanks": "ধন্যবাদ! আপনি {}/5 দিয়েছেন",
+  "rateStars": {
+    "one": "{} তারা",
+    "other": "{} তারা"
+  },
+  "downloadInvoice": "ইনভয়েস ডাউনলোড করুন",
+  "howWasOrderOn": "{}-এর অর্ডার কেমন ছিল?",
+  "shareLiveTracking": "লাইভ ট্র্যাকিং শেয়ার করুন",
+  "trackingLinkCopied": "লিঙ্ক কপি হয়েছে। এটি দিয়ে যে কেউ অর্ডার পৌঁছানো পর্যন্ত দেখতে পারবেন।"
 }

@@ -139,6 +139,13 @@ class CheckoutProvider extends StateNotifier<CheckoutState> {
 
   void setUseWallet(bool use) => state = state.copyWith(useWallet: use);
 
+  /// Turns one delivery instruction on or off.
+  void toggleInstruction(String key) {
+    final now = [...state.deliveryInstructions];
+    now.contains(key) ? now.remove(key) : now.add(key);
+    state = state.copyWith(deliveryInstructions: now);
+  }
+
   /// The wallet's part of this order and the balance it came from, as
   /// the screen shows them right now.
   ({int balance, int applied}) walletSplit() {
@@ -251,6 +258,7 @@ class CheckoutProvider extends StateNotifier<CheckoutState> {
             deliverySlotId: state.selectedSlot!.id,
             couponCode: cart.appliedCoupon?.code,
             tipPaise: cart.tipPaise,
+            deliveryInstructions: state.deliveryInstructions,
             useWallet: wallet.applied > 0,
             walletBalancePaise: wallet.applied > 0 ? wallet.balance : null,
             expectedTotalPaise: cart.bill.totalPaise,
@@ -443,6 +451,7 @@ class CheckoutProvider extends StateNotifier<CheckoutState> {
       ].where((s) => s.isNotEmpty).join(', '),
       paymentMethod: state.paymentMethod,
       etaMinutes: state.selectedSlot?.etaMinutes,
+      deliveryInstructions: state.deliveryInstructions,
     );
   }
 }
