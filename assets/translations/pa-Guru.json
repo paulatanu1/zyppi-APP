@@ -604,5 +604,8 @@
   "notificationPrefSubtitle": "ਚੁਣੋ ਕਿ Zyppi ਤੁਹਾਨੂੰ ਕਿਸ ਬਾਰੇ ਦੱਸੇ।",
   "accountPrivacySubtitle": "ਤੁਹਾਡੀਆਂ ਨੀਤੀਆਂ, ਤੁਹਾਡਾ ਡਾਟਾ ਅਤੇ ਤੁਹਾਡਾ ਖਾਤਾ।",
   "savedCount": "{} ਸੇਵ",
-  "exploreSubtitle": "ਤੁਹਾਡੀ ਨੇੜਲੀ ਦੁਕਾਨ ਦਾ ਸਭ ਕੁਝ, ਸ਼੍ਰੇਣੀ ਅਨੁਸਾਰ।"
+  "exploreSubtitle": "ਤੁਹਾਡੀ ਨੇੜਲੀ ਦੁਕਾਨ ਦਾ ਸਭ ਕੁਝ, ਸ਼੍ਰੇਣੀ ਅਨੁਸਾਰ।",
+  "greetMorning": "ਸ਼ੁਭ ਸਵੇਰ, {}",
+  "greetAfternoon": "ਸਤ ਸ੍ਰੀ ਅਕਾਲ, {}",
+  "greetEvening": "ਸ਼ੁਭ ਸ਼ਾਮ, {}"
 }

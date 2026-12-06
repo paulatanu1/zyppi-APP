@@ -604,5 +604,8 @@
   "notificationPrefSubtitle": "Choose what Zyppi tells you about.",
   "accountPrivacySubtitle": "Your policies, your data and your account.",
   "savedCount": "{} saved",
-  "exploreSubtitle": "Everything from your local store, by aisle."
+  "exploreSubtitle": "Everything from your local store, by aisle.",
+  "greetMorning": "Good morning, {}",
+  "greetAfternoon": "Good afternoon, {}",
+  "greetEvening": "Good evening, {}"
 }
