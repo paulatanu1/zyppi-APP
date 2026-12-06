@@ -417,7 +417,7 @@ class ZCartBar extends StatelessWidget {
   }
 }
 
-/// Bottom navigation: Home · Explore · Cart · Favourite · Account.
+/// Bottom navigation: Home · Categories · Cart · Orders · Account.
 /// Active tab = brand-soft pill behind the icon; Cart shows a count badge.
 class ZNavBar extends StatelessWidget {
   const ZNavBar({
@@ -431,9 +431,9 @@ class ZNavBar extends StatelessWidget {
 
   static const _items = [
     (Icons.home_outlined, Icons.home_rounded, 'home'),
-    (Icons.explore_outlined, Icons.explore_rounded, 'explore'),
+    (Icons.grid_view_outlined, Icons.grid_view_rounded, 'categories'),
     (Icons.shopping_bag_outlined, Icons.shopping_bag_rounded, 'navCart'),
-    (Icons.favorite_border_rounded, Icons.favorite_rounded, 'favourite'),
+    (Icons.receipt_long_outlined, Icons.receipt_long_rounded, 'navOrders'),
     (Icons.person_outline_rounded, Icons.person_rounded, 'navAccount'),
   ];
 

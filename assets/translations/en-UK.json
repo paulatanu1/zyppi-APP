@@ -579,5 +579,6 @@
   "refundFailed": "Your refund {} couldn’t be sent. Please contact support.",
   "paymentsUnderReviewTitle": "Payment received, order not confirmed",
   "paymentUnderReviewLine": "{} paid online",
-  "paymentsUnderReviewBody": "Our team will deliver the order or refund you in full. You don’t need to pay again."
+  "paymentsUnderReviewBody": "Our team will deliver the order or refund you in full. You don’t need to pay again.",
+  "navOrders": "Orders"
 }

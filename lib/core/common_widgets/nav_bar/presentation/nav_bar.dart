@@ -8,11 +8,13 @@ import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_chrome.dart';
 import 'package:zippy/features/account/presentation/account_screen.dart';
 import 'package:zippy/features/explore/presentation/explore_screen.dart';
-import 'package:zippy/features/favourite/presentation/favourite_screen.dart';
 import 'package:zippy/features/home_screen/presentation/home_screen.dart';
 import 'package:zippy/features/my_cart/presentation/my_cart_screen.dart';
+import 'package:zippy/features/your_order/presentation/your_order_screen.dart';
 
-/// Home · Explore · Cart · Favourite · Account, in [ZNavBar] order.
+/// Home · Categories · Cart · Orders · Account, in [ZNavBar] order
+/// (purple redesign, 2026-12: Orders took Favourite's place; Favourites
+/// opens from Account).
 const _tabCount = 5;
 
 class NavBar extends ConsumerStatefulWidget {
@@ -128,7 +130,7 @@ class _NavBarState extends ConsumerState<NavBar>
       0 => const HomeScreen(),
       1 => const ExploreScreen(),
       2 => const MyCartScreen(),
-      3 => const FavouriteScreen(),
+      3 => const YourOrderScreen(),
       _ => const AccountScreen(),
     };
 

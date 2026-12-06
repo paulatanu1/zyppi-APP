@@ -188,20 +188,20 @@ void main() {
 
       for (final key in [
         'home',
-        'explore',
+        'categories',
         'navCart',
-        'favourite',
+        'navOrders',
         'navAccount',
       ]) {
         expect(find.text(key), findsOneWidget);
       }
       expect(find.text('99+'), findsOneWidget);
 
-      await tester.tap(find.text('favourite'));
+      await tester.tap(find.text('navOrders'));
       expect(tapped, 3);
 
       expect(
-        tester.getSemantics(find.text('explore')),
+        tester.getSemantics(find.text('categories')),
         isSemantics(isSelected: true),
       );
     });

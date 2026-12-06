@@ -73,8 +73,8 @@ class ZColors extends ThemeExtension<ZColors> {
   final Color mapBg, mapRoad, mapBlock, mapPark, mapWater;
   final Color shadow;
 
-  /// The Z mark's purple (#673AB7) and the launch screen's background —
-  /// launch / splash / icon only; the app's brand stays [brand] pink.
+  /// The Z mark's purple (#673AB7) and the launch screen's background.
+  /// Since the purple redesign (2026-12) [brand] is the same purple.
   /// `splashBg` must match `flutter_native_splash` in pubspec.yaml.
   final Color logo, splashBg;
 
@@ -101,14 +101,14 @@ class ZColors extends ThemeExtension<ZColors> {
     ink2: Color(0xFF55585F),
     ink3: Color(0xFF83868D),
     onBrand: Color(0xFFFFFFFF),
-    brand: Color(0xFFD4127B),
-    brandPress: Color(0xFFB00E66),
-    brandText: Color(0xFFC0106F),
-    brandSoft: Color(0xFFFDE8F3),
-    brandSoft2: Color(0xFFFBD3E8),
-    header: Color(0xFFD4127B),
+    brand: Color(0xFF673AB7),
+    brandPress: Color(0xFF5B33A8),
+    brandText: Color(0xFF5E35B1),
+    brandSoft: Color(0xFFEDE7F6),
+    brandSoft2: Color(0xFFDCCFF1),
+    header: Color(0xFF673AB7),
     headerInk: Color(0xFFFFFFFF),
-    headerInk2: Color(0xFFFFD6EB),
+    headerInk2: Color(0xFFE6DCF7),
     blue: Color(0xFF2443D6),
     blueText: Color(0xFF2443D6),
     blueSoft: Color(0xFFE7EBFD),
@@ -150,14 +150,14 @@ class ZColors extends ThemeExtension<ZColors> {
     ink2: Color(0xFFA8AAB2),
     ink3: Color(0xFF787B84),
     onBrand: Color(0xFFFFFFFF),
-    brand: Color(0xFFE0198A),
-    brandPress: Color(0xFFC21275),
-    brandText: Color(0xFFFF6DB7),
-    brandSoft: Color(0xFF33142A),
-    brandSoft2: Color(0xFF4A1B3C),
-    header: Color(0xFF1A0A15),
-    headerInk: Color(0xFFFFFFFF),
-    headerInk2: Color(0xFFF3A9D0),
+    brand: Color(0xFF7E57C2),
+    brandPress: Color(0xFF6A46AE),
+    brandText: Color(0xFFB39DDB),
+    brandSoft: Color(0xFF2A1F3D),
+    brandSoft2: Color(0xFF3A2B55),
+    header: Color(0xFF1A1226),
+    headerInk: Color(0xFFF2F2F4),
+    headerInk2: Color(0xFFC9B8EA),
     blue: Color(0xFF4865F0),
     blueText: Color(0xFF97A9FF),
     blueSoft: Color(0xFF1A2150),
@@ -231,26 +231,45 @@ class ZColors extends ThemeExtension<ZColors> {
 
   /// The header band's fill (home, login, account), painted by
   /// `ZHeaderFill`: light runs a left-to-right brand sheen (so stacked
-  /// pieces of the band line up with no seam); dark (Dark B) is a pink
+  /// pieces of the band line up with no seam); dark (Dark B) is a purple
   /// glow from the top-left that fades into [headerGlowBase].
   List<Color> get headerSheen => isDark
-      ? const [Color(0xFF6A1652), Color(0xFF2A0C21)]
-      : const [Color(0xFFE0198A), Color(0xFFD4127B), Color(0xFFA80D60)];
+      ? const [Color(0xFF2A1F3D), Color(0xFF1A1226)]
+      : const [Color(0xFF673AB7), Color(0xFF5B33A8), Color(0xFF4A2A9A)];
 
   /// What the dark glow fades to; also the flat fill below it.
   Color get headerGlowBase =>
-      isDark ? const Color(0xFF2A0C21) : const Color(0xFFD4127B);
+      isDark ? const Color(0xFF1A1226) : const Color(0xFF5B33A8);
 
   /// The glow under the header band in dark mode (none in light).
   List<BoxShadow> get headerShadow => isDark
       ? const [
           BoxShadow(
-            color: Color(0x38E0198A),
+            color: Color(0x387E57C2),
             blurRadius: 34,
             offset: Offset(0, 14),
           ),
         ]
       : const [];
+
+  /// The lilac page behind purple-header screens (sign-in, checkout,
+  /// orders, account sub-screens): content cards sit on it.
+  Color get themeBg =>
+      isDark ? const Color(0xFF110D18) : const Color(0xFFF3EEFB);
+
+  /// The purple hero band's fill (170°, top-left to bottom-right).
+  LinearGradient get heroGradient => LinearGradient(
+    begin: const Alignment(-0.17, -1),
+    end: const Alignment(0.17, 1),
+    colors: isDark
+        ? const [Color(0xFF1A1226), Color(0xFF221838), Color(0xFF2A1F3D)]
+        : const [Color(0xFF673AB7), Color(0xFF5B33A8), Color(0xFF4A2A9A)],
+    stops: const [0, 0.6, 1],
+  );
+
+  /// Soft white blobs that drift inside the hero band.
+  Color get heroBlob =>
+      isDark ? const Color(0x1AB39DDB) : const Color(0x24FFFFFF);
 
   @override
   ZColors copyWith() => this;
