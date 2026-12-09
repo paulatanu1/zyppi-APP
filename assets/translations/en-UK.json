@@ -136,7 +136,6 @@
   "categories": "Categories",
   "applyFilter": "Apply Filter",
   "favourite": "Favourite",
-  "addAllToCart": "Add All To Cart",
   "yourOrder": "Your Orders",
   "addressBook": "Address Book",
   "paymentSettings": "Payment Settings",
@@ -357,11 +356,6 @@
   "deleteAddressBody": "Your {} address will be removed. Past orders aren't affected.",
   "editAddress": "Edit address",
   "noSavedAddresses": "No saved addresses yet. Add one to check out faster.",
-  "addedNToCart": {
-    "one": "Added {} item to your cart",
-    "other": "Added {} items to your cart"
-  },
-  "allFavouritesInCart": "All your favourites are already in your cart",
   "arrivingSoon": "Arriving soon",
   "callRider": "Call delivery partner",
   "categoryNotFound": "This category isn't available.",
