@@ -332,6 +332,7 @@ class Routes {
           builder: withHomeFallback(
             (context, state) => SupportChatScreen(
               orderId: state.uri.queryParameters['orderId'],
+              draft: state.uri.queryParameters['draft'],
             ),
           ),
         ),

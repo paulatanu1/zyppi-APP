@@ -3,6 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:zippy/core/domain/order.dart';
+import 'package:zippy/core/domain/order_item.dart';
+import 'package:zippy/core/domain/order_status.dart';
+import 'package:zippy/core/order/application/order_by_id_provider.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_chrome.dart';
 import 'package:zippy/features/support_chat/application/support_chat_providers.dart';
@@ -94,15 +98,23 @@ Future<_FakeSupport> _pump(
   _FakeSupport fake, {
   ThemeData? theme,
   double textScale = 1,
+  Order? order,
+  String? draft,
 }) async {
   final container = ProviderContainer(
-    overrides: [supportChatRepositoryProvider.overrideWithValue(fake)],
+    overrides: [
+      supportChatRepositoryProvider.overrideWithValue(fake),
+      orderByIdProvider.overrideWith((ref, id) async => order),
+    ],
   );
   addTearDown(container.dispose);
   await pumpLocalizedApp(
     tester,
     container: container,
-    home: const SupportChatScreen(orderId: '3f2a9c1b-0000-4000-8000-0000'),
+    home: SupportChatScreen(
+      orderId: '3f2a9c1b-0000-4000-8000-0000',
+      draft: draft,
+    ),
     theme: theme,
     textScale: textScale,
     // The typing dots loop forever otherwise.
@@ -223,4 +235,47 @@ void main() {
       expect(find.text('Zyppi team'), findsOneWidget);
     });
   }
+
+  testWidgets('pins the order with its status above the chat', (tester) async {
+    await _pump(
+      tester,
+      _FakeSupport(),
+      order: Order(
+        id: '3f2a9c1b-0000-4000-8000-0000',
+        items: [
+          OrderItem(
+            productId: 'p1',
+            variantId: 'v1',
+            name: 'Milk',
+            unit: '500 ml',
+            quantity: 1,
+            pricePaise: 3000,
+          ),
+        ],
+        status: OrderStatus.delivered,
+        placedAt: DateTime(2026, 12, 4),
+        itemTotalPaise: 3000,
+        deliveryFeePaise: 0,
+        handlingFeePaise: 0,
+        tipPaise: 0,
+        discountPaise: 0,
+        totalPaise: 3000,
+        paymentMethod: 'upi',
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Delivered'), findsOneWidget);
+    expect(find.byIcon(Icons.receipt_long_rounded), findsOneWidget);
+  });
+
+  testWidgets('a draft is typed in, not sent', (tester) async {
+    final fake = await _pump(
+      tester,
+      _FakeSupport(),
+      draft: 'Please stock “paneer” in my store.',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Please stock “paneer” in my store.'), findsOneWidget);
+    expect(fake.sent, isEmpty);
+  });
 }
