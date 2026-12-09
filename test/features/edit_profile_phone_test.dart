@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:zippy/core/data/profile_repository.dart';
+import 'package:zippy/core/data/provider/addresses_provider.dart';
+import 'package:zippy/features/wallet/data/wallet_repository.dart';
 import 'package:zippy/core/data/profile_repository_impl.dart';
 import 'package:zippy/core/domain/order.dart';
 import 'package:zippy/core/domain/order_item.dart';
@@ -68,6 +70,8 @@ void main() {
       overrides: [
         profileRepositoryProvider.overrideWithValue(repo),
         ordersProvider.overrideWith((ref) => Stream.value(orders)),
+        addressesProvider.overrideWith((ref) async => const []),
+        walletBalanceProvider.overrideWith((ref) => Stream.value(0)),
       ],
     );
     addTearDown(c.dispose);
