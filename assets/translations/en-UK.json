@@ -559,8 +559,6 @@
   "statOrders": "Orders",
   "statWallet": "Wallet",
   "statAddresses": "Addresses",
-  "cantBeEdited": "Can't be edited",
-  "changePhoneChat": "To change it, chat with us",
   "cartItemOutOfStock": "Out of stock here. Remove it to check out.",
   "errorCartOutOfStock": "Remove the out-of-stock items to check out.",
   "cartMaxPerItem": "You can add up to {} of this item",
@@ -666,5 +664,7 @@
   "noResultsFor": "No results for “{}”",
   "noResultsHint": "Check the spelling or try a shorter word. This store may not stock it yet.",
   "requestThisProduct": "Request this product",
-  "requestProductDraft": "Please stock “{}” in my store."
+  "requestProductDraft": "Please stock “{}” in my store.",
+  "phoneLockedActiveOrder": "You can change your number once your current order is delivered.",
+  "phoneUsedByRiders": "Riders and shops call this number about your orders."
 }

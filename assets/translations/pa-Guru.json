@@ -559,8 +559,6 @@
   "statOrders": "ਆਰਡਰ",
   "statWallet": "ਵਾਲਿਟ",
   "statAddresses": "ਪਤੇ",
-  "cantBeEdited": "ਬਦਲਿਆ ਨਹੀਂ ਜਾ ਸਕਦਾ",
-  "changePhoneChat": "ਬਦਲਣ ਲਈ ਸਾਡੇ ਨਾਲ ਚੈਟ ਕਰੋ",
   "cartItemOutOfStock": "ਇੱਥੇ ਸਟਾਕ ਵਿੱਚ ਨਹੀਂ। ਚੈੱਕਆਊਟ ਲਈ ਇਸਨੂੰ ਹਟਾਓ।",
   "errorCartOutOfStock": "ਚੈੱਕਆਊਟ ਲਈ ਸਟਾਕ ਤੋਂ ਬਾਹਰ ਆਈਟਮ ਹਟਾਓ।",
   "cartMaxPerItem": "ਤੁਸੀਂ ਇਸ ਆਈਟਮ ਦੇ ਵੱਧ ਤੋਂ ਵੱਧ {} ਜੋੜ ਸਕਦੇ ਹੋ",
@@ -666,5 +664,7 @@
   "noResultsFor": "“{}” ਲਈ ਕੋਈ ਨਤੀਜਾ ਨਹੀਂ",
   "noResultsHint": "ਸਪੈਲਿੰਗ ਜਾਂਚੋ ਜਾਂ ਛੋਟਾ ਸ਼ਬਦ ਵਰਤੋ। ਹੋ ਸਕਦਾ ਹੈ ਇਹ ਸਟੋਰ ਇਸਨੂੰ ਹਾਲੇ ਨਾ ਰੱਖਦਾ ਹੋਵੇ।",
   "requestThisProduct": "ਇਹ ਚੀਜ਼ ਮੰਗਵਾਓ",
-  "requestProductDraft": "ਕਿਰਪਾ ਕਰਕੇ ਮੇਰੇ ਸਟੋਰ ਵਿੱਚ “{}” ਰੱਖੋ।"
+  "requestProductDraft": "ਕਿਰਪਾ ਕਰਕੇ ਮੇਰੇ ਸਟੋਰ ਵਿੱਚ “{}” ਰੱਖੋ।",
+  "phoneLockedActiveOrder": "ਤੁਹਾਡਾ ਮੌਜੂਦਾ ਆਰਡਰ ਡਿਲੀਵਰ ਹੋਣ ਤੋਂ ਬਾਅਦ ਤੁਸੀਂ ਨੰਬਰ ਬਦਲ ਸਕਦੇ ਹੋ।",
+  "phoneUsedByRiders": "ਤੁਹਾਡੇ ਆਰਡਰਾਂ ਬਾਰੇ ਰਾਈਡਰ ਅਤੇ ਦੁਕਾਨਾਂ ਇਸੇ ਨੰਬਰ 'ਤੇ ਕਾਲ ਕਰਦੇ ਹਨ।"
 }

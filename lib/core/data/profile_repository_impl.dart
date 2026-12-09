@@ -6,6 +6,7 @@ import 'package:zippy/core/data/mock/mock_data_source.dart';
 import 'package:zippy/core/data/profile_repository.dart';
 import 'package:zippy/core/data/firebase_profile_repository_impl.dart';
 import 'package:zippy/core/domain/profile.dart';
+import 'package:zippy/core/firebase/firebase_setup.dart';
 
 class MockProfileRepository implements ProfileRepository {
   Profile? _override;
@@ -33,6 +34,9 @@ class MockProfileRepository implements ProfileRepository {
   }
 
   @override
+  Future<void> changePhone(String phone) => savePhone(phone);
+
+  @override
   Future<void> savePhone(String phone, {String? fullName}) async {
     final current = await fetchProfile();
     _override = current.copyWith(
@@ -48,5 +52,6 @@ final profileRepositoryProvider = Provider<ProfileRepository>(
       : FirebaseProfileRepository(
           FirebaseAuth.instance,
           FirebaseFirestore.instance,
+          zyppiFunctions(),
         ),
 );
