@@ -203,6 +203,7 @@ class _FilterPanelState extends ConsumerState<FilterPanel> {
           child: Row(
             children: [
               Expanded(
+                flex: 2,
                 child: OutlinedButton(
                   style: OutlinedButton.styleFrom(
                     minimumSize: const Size(0, ZSize.button),
