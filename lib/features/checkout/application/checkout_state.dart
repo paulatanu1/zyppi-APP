@@ -16,6 +16,10 @@ abstract class CheckoutState with _$CheckoutState {
     /// Spend the wallet balance on this order (on by default when there is
     /// one; docs/WALLET.md).
     @Default(true) bool useWallet,
+
+    /// "No doorbell", "Leave at door"… (server keys; see
+    /// DeliveryInstructionsCard).
+    @Default(<String>[]) List<String> deliveryInstructions,
     @Default(true) bool loading,
     @Default(false) bool placingOrder,
     String? placedOrderId,

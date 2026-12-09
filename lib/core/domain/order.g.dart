@@ -46,6 +46,12 @@ _Order _$OrderFromJson(Map<String, dynamic> json) => _Order(
           .toList() ??
       const <String>[],
   removedValuePaise: (json['removedValuePaise'] as num?)?.toInt() ?? 0,
+  deliveryInstructions:
+      (json['deliveryInstructions'] as List<dynamic>?)
+          ?.map((e) => e as String)
+          .toList() ??
+      const <String>[],
+  ratingStars: (json['ratingStars'] as num?)?.toInt(),
 );
 
 Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
@@ -76,6 +82,8 @@ Map<String, dynamic> _$OrderToJson(_Order instance) => <String, dynamic>{
   'refundedPaise': instance.refundedPaise,
   'removedItemNames': instance.removedItemNames,
   'removedValuePaise': instance.removedValuePaise,
+  'deliveryInstructions': instance.deliveryInstructions,
+  'ratingStars': instance.ratingStars,
 };
 
 const _$OrderStatusEnumMap = {

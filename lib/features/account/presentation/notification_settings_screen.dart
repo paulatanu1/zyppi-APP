@@ -140,6 +140,18 @@ class _NotificationSettingsScreenState
                   onChanged: (value) =>
                       _save(profile.copyWith(notifyOffers: value)),
                 ),
+                Divider(height: 1, color: z.line),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text('notifyBackInStock'.tr(), style: text.labelLarge),
+                  subtitle: Text(
+                    'notifyBackInStockHint'.tr(),
+                    style: text.bodySmall,
+                  ),
+                  value: profile.notifyBackInStock,
+                  onChanged: (value) =>
+                      _save(profile.copyWith(notifyBackInStock: value)),
+                ),
               ],
             ),
           ),

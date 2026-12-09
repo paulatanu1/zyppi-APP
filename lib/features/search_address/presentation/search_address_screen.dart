@@ -2,6 +2,8 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/core/extras/application/extras_providers.dart';
 import 'package:zippy/core/domain/address.dart';
 import 'package:zippy/core/shared_providers/location/application/get_current_location_state.dart';
 import 'package:zippy/core/shared_providers/location/provider/get_current_location_provider.dart';
@@ -623,7 +625,12 @@ class _ConfirmSheet extends ConsumerWidget {
           // for a location rather than claiming we don't deliver.
           const _PickLocationHint()
         else
-          _ServiceabilityBanner(serviceable: location.serviceArea != null),
+          _ServiceabilityBanner(
+            serviceable: location.serviceArea != null,
+            lat: location.latitude,
+            lng: location.longitude,
+            label: location.city.isNotEmpty ? location.city : location.area,
+          ),
         const SizedBox(height: ZSpace.x4),
         TextField(
           controller: line1Controller,
@@ -847,7 +854,16 @@ class _Note extends StatelessWidget {
 class _ServiceabilityBanner extends StatelessWidget {
   final bool serviceable;
 
-  const _ServiceabilityBanner({required this.serviceable});
+  /// The checked point, for "Notify me when you open here".
+  final double lat, lng;
+  final String label;
+
+  const _ServiceabilityBanner({
+    required this.serviceable,
+    required this.lat,
+    required this.lng,
+    required this.label,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -859,13 +875,67 @@ class _ServiceabilityBanner extends StatelessWidget {
             background: z.okSoft,
             foreground: z.ok,
           )
-        : _Note(
-            icon: Icons.error_outline_rounded,
-            text: 'notServiceableYet'.tr(),
-            background: z.dangerSoft,
-            foreground: z.danger,
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _Note(
+                icon: Icons.error_outline_rounded,
+                text: 'notServiceableYet'.tr(),
+                background: z.dangerSoft,
+                foreground: z.danger,
+              ),
+              const SizedBox(height: ZSpace.x2),
+              _WaitlistButton(lat: lat, lng: lng, label: label),
+            ],
           );
   }
+}
+
+/// "Notify me when Zyppi opens here" (joinAreaWaitlist); once tapped it
+/// says so instead.
+class _WaitlistButton extends ConsumerStatefulWidget {
+  const _WaitlistButton({
+    required this.lat,
+    required this.lng,
+    required this.label,
+  });
+
+  final double lat, lng;
+  final String label;
+
+  @override
+  ConsumerState<_WaitlistButton> createState() => _WaitlistButtonState();
+}
+
+class _WaitlistButtonState extends ConsumerState<_WaitlistButton> {
+  bool _busy = false, _joined = false;
+
+  Future<void> _join() async {
+    setState(() => _busy = true);
+    try {
+      await ref
+          .read(extrasRepositoryProvider)
+          .joinAreaWaitlist(
+            lat: widget.lat,
+            lng: widget.lng,
+            label: widget.label.isEmpty ? null : widget.label,
+          );
+      if (mounted) setState(() => _joined = true);
+    } catch (e) {
+      showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: _busy || _joined ? null : _join,
+    icon: Icon(
+      _joined ? Icons.check_circle_rounded : Icons.notifications_none_rounded,
+    ),
+    label: Text((_joined ? 'waitlistJoined' : 'notifyWhenOpen').tr()),
+  );
 }
 
 class _ServiceabilityError extends StatelessWidget {

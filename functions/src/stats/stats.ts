@@ -1,7 +1,8 @@
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { db } from "../shared/firebase";
-import { EVENTS, EVENT_MARKER_TTL_MS, type Labels, STATS, type StatsDelta, type Tree, statsDeltas } from "./model";
+import { AREAS, EVENTS, EVENT_MARKER_TTL_MS, type Labels, STATS, type StatsDelta, type Tree, statsDeltas } from "./model";
+import { PUBLIC_STATS } from "../customer/model";
 import { HOT } from "../shared/scaling";
 
 /** Applied-event markers are only needed while a retry could still come. */
@@ -47,6 +48,16 @@ export const onOrderWritten = onDocumentWritten({ ...HOT, document: "orders/{ord
     });
     for (const d of deltas) {
       tx.set(db.doc(`${STATS}/${d.path}`), docData(d), { merge: true });
+      // Customers see one number from the per-area doc: orders delivered
+      // there today ("38 orders delivered near you today").
+      const delivered = d.counts.delivered;
+      if (d.areaId && d.path.startsWith(`${AREAS}/`) && typeof delivered === "number" && delivered !== 0) {
+        tx.set(
+          db.collection(PUBLIC_STATS).doc(`${d.areaId}_${d.day}`),
+          { areaId: d.areaId, date: d.day, delivered: FieldValue.increment(delivered) },
+          { merge: true },
+        );
+      }
     }
   });
 });

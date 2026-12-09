@@ -57,6 +57,7 @@ class FirebaseOrderRepository implements OrderRepository {
       'paymentMethod': order.paymentMethod,
       'tipPaise': order.tipPaise,
       'couponCode': couponCode,
+      'deliveryInstructions': order.deliveryInstructions,
       'useWallet': useWallet,
       'walletBalancePaise': ?walletBalancePaise,
       // The bill the customer saw: a different server total is refused
@@ -195,6 +196,11 @@ Order orderFromDoc(DocumentSnapshot<Map<String, dynamic>> doc) {
         if (r is Map && r['valuePaise'] is num)
           (r['valuePaise'] as num).round(),
     ].fold(0, (a, b) => a + b),
+    deliveryInstructions: [
+      for (final i in (d['deliveryInstructions'] as List?) ?? const [])
+        if (i is String) i,
+    ],
+    ratingStars: ((d['rating'] as Map?)?['stars'] as num?)?.round(),
   );
 }
 

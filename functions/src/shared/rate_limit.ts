@@ -29,6 +29,12 @@ export const LIMITS = {
   rateSellers: 10,
   logSearch: 60,
   sellerLookupBarcode: 20,
+  rateOrder: 10,
+  listCoupons: 30,
+  joinAreaWaitlist: 5,
+  exportMyData: 3,
+  getInvoice: 10,
+  createTrackingLink: 10,
 } as const;
 export type LimitedCall = keyof typeof LIMITS;
 

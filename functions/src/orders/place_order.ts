@@ -1,3 +1,4 @@
+import { parseInstructions } from "../customer/model";
 import { assertNotBlocked } from "../admin/customers";
 import { HttpsError, onCall } from "firebase-functions/https";
 import { db } from "../shared/firebase";
@@ -67,6 +68,7 @@ export const placeOrder = onCall(HOT, async (request) => {
     couponCode: typeof data.couponCode === "string" ? data.couponCode : null,
     tipPaise: Math.trunc(Number(data.tipPaise ?? 0)),
     paymentMethod,
+    deliveryInstructions: parseInstructions(data.deliveryInstructions),
   };
 
   const shownTotal = shownTotalOf(data);

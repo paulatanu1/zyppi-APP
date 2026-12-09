@@ -68,6 +68,7 @@ export async function placePaidOrder(
           honourCoupon: true,
           tipPaise: intent.tipPaise,
           paymentMethod: intent.paymentMethod,
+          deliveryInstructions: intent.deliveryInstructions,
           // Stock this payment held (payments/stock_hold.ts) counts for it.
           heldUnits: heldUnitsOf(intent),
         },

@@ -165,10 +165,15 @@ void main() {
 
   testWidgets("a sold-out seller can't be added", (tester) async {
     await pump(tester, offers: [_offer('sima', 5800, inStock: false)]);
-    // The best match is out of stock and nobody else sells it here.
-    expect(find.text('Out of stock'), findsNWidgets(2)); // note + button
-    final button = tester.widget<FilledButton>(find.byType(FilledButton));
-    expect(button.onPressed, isNull);
+    // The best match is out of stock and nobody else sells it here: the
+    // note says so and the button offers "Notify me" instead of adding.
+    expect(find.text('Out of stock'), findsOneWidget);
+    expect(find.text('Add to basket'), findsNothing);
+    expect(find.text('Notify me'), findsOneWidget);
+
+    await tester.tap(find.text('Notify me'));
+    await tester.pumpAndSettle();
+    expect(find.text("We'll notify you"), findsOneWidget);
   });
 
   testWidgets('without an area (or offers) it is Zyppi only, as before', (

@@ -7,8 +7,10 @@ import { type Actor, requireRole } from "../shared/roles";
 import { DELIVERY_CONFIG_PATH } from "../orders/delivery_config";
 import {
   APP_CONFIG_DOC,
+  INVOICE_CONFIG_DOC,
   optionalId,
   validateAppConfig,
+  validateInvoiceConfig,
   validateDeliveryConfig,
   validateServiceArea,
   validateSlot,
@@ -77,4 +79,10 @@ export const adminSaveDeliveryConfig = onCall(async (request) => {
 export const adminSaveAppConfig = onCall(async (request) => {
   const actor = requireRole(request, ["ops"]);
   return saveDoc(actor, "appConfig.update", APP_CONFIG_DOC, { ...validateAppConfig(request.data) });
+});
+
+/** Request: {legalName, address, gstin?, fssaiNo?} → config/invoice. */
+export const adminSaveInvoiceConfig = onCall(async (request) => {
+  const actor = requireRole(request, ["finance"]);
+  return saveDoc(actor, "invoiceConfig.update", INVOICE_CONFIG_DOC, { ...validateInvoiceConfig(request.data) });
 });

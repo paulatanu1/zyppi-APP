@@ -16,6 +16,7 @@ _Profile _$ProfileFromJson(Map<String, dynamic> json) => _Profile(
   preferredPaymentMethod: json['preferredPaymentMethod'] as String?,
   notifyOrderUpdates: json['notifyOrderUpdates'] as bool? ?? true,
   notifyOffers: json['notifyOffers'] as bool? ?? false,
+  notifyBackInStock: json['notifyBackInStock'] as bool? ?? true,
   isGuest: json['isGuest'] as bool? ?? false,
 );
 
@@ -29,5 +30,6 @@ Map<String, dynamic> _$ProfileToJson(_Profile instance) => <String, dynamic>{
   'preferredPaymentMethod': instance.preferredPaymentMethod,
   'notifyOrderUpdates': instance.notifyOrderUpdates,
   'notifyOffers': instance.notifyOffers,
+  'notifyBackInStock': instance.notifyBackInStock,
   'isGuest': instance.isGuest,
 };

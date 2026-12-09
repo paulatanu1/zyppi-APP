@@ -35,6 +35,7 @@ class FirebaseProfileRepository implements ProfileRepository {
       preferredPaymentMethod: data['preferredPaymentMethod'] as String?,
       notifyOrderUpdates: data['notifyOrderUpdates'] as bool? ?? true,
       notifyOffers: data['notifyOffers'] as bool? ?? false,
+      notifyBackInStock: data['notifyBackInStock'] as bool? ?? true,
       isGuest: user.isAnonymous,
     );
   }
@@ -68,6 +69,7 @@ class FirebaseProfileRepository implements ProfileRepository {
     'preferredPaymentMethod': profile.preferredPaymentMethod,
     'notifyOrderUpdates': profile.notifyOrderUpdates,
     'notifyOffers': profile.notifyOffers,
+    'notifyBackInStock': profile.notifyBackInStock,
   });
 
   Future<void> _write(String id, Map<String, dynamic> values) {

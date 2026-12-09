@@ -18,7 +18,8 @@ mixin _$Profile {
 
  String get id; String? get phone; String? get fullName; String? get email; DateTime? get dob; String? get gender;/// 'UPI', 'Credit or debit card' or 'Cash on delivery'; checkout
 /// starts with this method selected.
- String? get preferredPaymentMethod; bool get notifyOrderUpdates; bool get notifyOffers;/// Signed in anonymously ("Continue as guest").
+ String? get preferredPaymentMethod; bool get notifyOrderUpdates; bool get notifyOffers;/// "Notify me" alerts when an item is back in stock (default on).
+ bool get notifyBackInStock;/// Signed in anonymously ("Continue as guest").
  bool get isGuest;
 /// Create a copy of Profile
 /// with the given fields replaced by the non-null parameter values.
@@ -33,20 +34,20 @@ $ProfileCopyWith<Profile> get copyWith => _$ProfileCopyWithImpl<Profile>(this as
 @override
 bool operator ==(Object other) {
   final _this = this as Profile;
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is Profile&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.phone, _this.phone) || other.phone == _this.phone)&&(identical(other.fullName, _this.fullName) || other.fullName == _this.fullName)&&(identical(other.email, _this.email) || other.email == _this.email)&&(identical(other.dob, _this.dob) || other.dob == _this.dob)&&(identical(other.gender, _this.gender) || other.gender == _this.gender)&&(identical(other.preferredPaymentMethod, _this.preferredPaymentMethod) || other.preferredPaymentMethod == _this.preferredPaymentMethod)&&(identical(other.notifyOrderUpdates, _this.notifyOrderUpdates) || other.notifyOrderUpdates == _this.notifyOrderUpdates)&&(identical(other.notifyOffers, _this.notifyOffers) || other.notifyOffers == _this.notifyOffers)&&(identical(other.isGuest, _this.isGuest) || other.isGuest == _this.isGuest));
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Profile&&(identical(other.id, _this.id) || other.id == _this.id)&&(identical(other.phone, _this.phone) || other.phone == _this.phone)&&(identical(other.fullName, _this.fullName) || other.fullName == _this.fullName)&&(identical(other.email, _this.email) || other.email == _this.email)&&(identical(other.dob, _this.dob) || other.dob == _this.dob)&&(identical(other.gender, _this.gender) || other.gender == _this.gender)&&(identical(other.preferredPaymentMethod, _this.preferredPaymentMethod) || other.preferredPaymentMethod == _this.preferredPaymentMethod)&&(identical(other.notifyOrderUpdates, _this.notifyOrderUpdates) || other.notifyOrderUpdates == _this.notifyOrderUpdates)&&(identical(other.notifyOffers, _this.notifyOffers) || other.notifyOffers == _this.notifyOffers)&&(identical(other.notifyBackInStock, _this.notifyBackInStock) || other.notifyBackInStock == _this.notifyBackInStock)&&(identical(other.isGuest, _this.isGuest) || other.isGuest == _this.isGuest));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
   final _this = this as Profile;
-  return Object.hash(runtimeType,_this.id,_this.phone,_this.fullName,_this.email,_this.dob,_this.gender,_this.preferredPaymentMethod,_this.notifyOrderUpdates,_this.notifyOffers,_this.isGuest);
+  return Object.hash(runtimeType,_this.id,_this.phone,_this.fullName,_this.email,_this.dob,_this.gender,_this.preferredPaymentMethod,_this.notifyOrderUpdates,_this.notifyOffers,_this.notifyBackInStock,_this.isGuest);
 }
 
 @override
 String toString() {
   final _this = this as Profile;
-  return 'Profile(id: ${_this.id}, phone: ${_this.phone}, fullName: ${_this.fullName}, email: ${_this.email}, dob: ${_this.dob}, gender: ${_this.gender}, preferredPaymentMethod: ${_this.preferredPaymentMethod}, notifyOrderUpdates: ${_this.notifyOrderUpdates}, notifyOffers: ${_this.notifyOffers}, isGuest: ${_this.isGuest})';
+  return 'Profile(id: ${_this.id}, phone: ${_this.phone}, fullName: ${_this.fullName}, email: ${_this.email}, dob: ${_this.dob}, gender: ${_this.gender}, preferredPaymentMethod: ${_this.preferredPaymentMethod}, notifyOrderUpdates: ${_this.notifyOrderUpdates}, notifyOffers: ${_this.notifyOffers}, notifyBackInStock: ${_this.notifyBackInStock}, isGuest: ${_this.isGuest})';
 }
 
 
@@ -57,7 +58,7 @@ abstract mixin class $ProfileCopyWith<$Res>  {
   factory $ProfileCopyWith(Profile value, $Res Function(Profile) _then) = _$ProfileCopyWithImpl;
 @useResult
 $Res call({
- String id, String? phone, String? fullName, String? email, DateTime? dob, String? gender, String? preferredPaymentMethod, bool notifyOrderUpdates, bool notifyOffers, bool isGuest
+ String id, String? phone, String? fullName, String? email, DateTime? dob, String? gender, String? preferredPaymentMethod, bool notifyOrderUpdates, bool notifyOffers, bool notifyBackInStock, bool isGuest
 });
 
 
@@ -74,7 +75,7 @@ class _$ProfileCopyWithImpl<$Res>
 
 /// Create a copy of Profile
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? phone = freezed,Object? fullName = freezed,Object? email = freezed,Object? dob = freezed,Object? gender = freezed,Object? preferredPaymentMethod = freezed,Object? notifyOrderUpdates = null,Object? notifyOffers = null,Object? isGuest = null,}) {
+@pragma('vm:prefer-inline') @override $Res call({Object? id = null,Object? phone = freezed,Object? fullName = freezed,Object? email = freezed,Object? dob = freezed,Object? gender = freezed,Object? preferredPaymentMethod = freezed,Object? notifyOrderUpdates = null,Object? notifyOffers = null,Object? notifyBackInStock = null,Object? isGuest = null,}) {
   return _then(Profile(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullable_to_non_nullable
@@ -85,6 +86,7 @@ as DateTime?,gender: freezed == gender ? _self.gender : gender // ignore: cast_n
 as String?,preferredPaymentMethod: freezed == preferredPaymentMethod ? _self.preferredPaymentMethod : preferredPaymentMethod // ignore: cast_nullable_to_non_nullable
 as String?,notifyOrderUpdates: null == notifyOrderUpdates ? _self.notifyOrderUpdates : notifyOrderUpdates // ignore: cast_nullable_to_non_nullable
 as bool,notifyOffers: null == notifyOffers ? _self.notifyOffers : notifyOffers // ignore: cast_nullable_to_non_nullable
+as bool,notifyBackInStock: null == notifyBackInStock ? _self.notifyBackInStock : notifyBackInStock // ignore: cast_nullable_to_non_nullable
 as bool,isGuest: null == isGuest ? _self.isGuest : isGuest // ignore: cast_nullable_to_non_nullable
 as bool,
   ));
@@ -171,10 +173,10 @@ return $default(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String? phone,  String? fullName,  String? email,  DateTime? dob,  String? gender,  String? preferredPaymentMethod,  bool notifyOrderUpdates,  bool notifyOffers,  bool isGuest)?  $default,{required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>(TResult Function( String id,  String? phone,  String? fullName,  String? email,  DateTime? dob,  String? gender,  String? preferredPaymentMethod,  bool notifyOrderUpdates,  bool notifyOffers,  bool notifyBackInStock,  bool isGuest)?  $default,{required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case _Profile() when $default != null:
-return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.gender,_that.preferredPaymentMethod,_that.notifyOrderUpdates,_that.notifyOffers,_that.isGuest);case _:
+return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.gender,_that.preferredPaymentMethod,_that.notifyOrderUpdates,_that.notifyOffers,_that.notifyBackInStock,_that.isGuest);case _:
   return orElse();
 
 }
@@ -192,10 +194,10 @@ return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String? phone,  String? fullName,  String? email,  DateTime? dob,  String? gender,  String? preferredPaymentMethod,  bool notifyOrderUpdates,  bool notifyOffers,  bool isGuest)  $default,) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>(TResult Function( String id,  String? phone,  String? fullName,  String? email,  DateTime? dob,  String? gender,  String? preferredPaymentMethod,  bool notifyOrderUpdates,  bool notifyOffers,  bool notifyBackInStock,  bool isGuest)  $default,) {final _that = this;
 switch (_that) {
 case _Profile():
-return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.gender,_that.preferredPaymentMethod,_that.notifyOrderUpdates,_that.notifyOffers,_that.isGuest);case _:
+return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.gender,_that.preferredPaymentMethod,_that.notifyOrderUpdates,_that.notifyOffers,_that.notifyBackInStock,_that.isGuest);case _:
   throw StateError('Unexpected subclass');
 
 }
@@ -212,10 +214,10 @@ return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String? phone,  String? fullName,  String? email,  DateTime? dob,  String? gender,  String? preferredPaymentMethod,  bool notifyOrderUpdates,  bool notifyOffers,  bool isGuest)?  $default,) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>(TResult? Function( String id,  String? phone,  String? fullName,  String? email,  DateTime? dob,  String? gender,  String? preferredPaymentMethod,  bool notifyOrderUpdates,  bool notifyOffers,  bool notifyBackInStock,  bool isGuest)?  $default,) {final _that = this;
 switch (_that) {
 case _Profile() when $default != null:
-return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.gender,_that.preferredPaymentMethod,_that.notifyOrderUpdates,_that.notifyOffers,_that.isGuest);case _:
+return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.gender,_that.preferredPaymentMethod,_that.notifyOrderUpdates,_that.notifyOffers,_that.notifyBackInStock,_that.isGuest);case _:
   return null;
 
 }
@@ -227,7 +229,7 @@ return $default(_that.id,_that.phone,_that.fullName,_that.email,_that.dob,_that.
 @JsonSerializable()
 
 class _Profile implements Profile {
-   _Profile({required this.id, this.phone, this.fullName, this.email, this.dob, this.gender, this.preferredPaymentMethod, this.notifyOrderUpdates = true, this.notifyOffers = false, this.isGuest = false});
+   _Profile({required this.id, this.phone, this.fullName, this.email, this.dob, this.gender, this.preferredPaymentMethod, this.notifyOrderUpdates = true, this.notifyOffers = false, this.notifyBackInStock = true, this.isGuest = false});
   factory _Profile.fromJson(Map<String, dynamic> json) => _$ProfileFromJson(json);
 
 @override final  String id;
@@ -241,6 +243,8 @@ class _Profile implements Profile {
 @override final  String? preferredPaymentMethod;
 @override@JsonKey() final  bool notifyOrderUpdates;
 @override@JsonKey() final  bool notifyOffers;
+/// "Notify me" alerts when an item is back in stock (default on).
+@override@JsonKey() final  bool notifyBackInStock;
 /// Signed in anonymously ("Continue as guest").
 @override@JsonKey() final  bool isGuest;
 
@@ -257,18 +261,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Profile&&(identical(other.id, id) || other.id == id)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.email, email) || other.email == email)&&(identical(other.dob, dob) || other.dob == dob)&&(identical(other.gender, gender) || other.gender == gender)&&(identical(other.preferredPaymentMethod, preferredPaymentMethod) || other.preferredPaymentMethod == preferredPaymentMethod)&&(identical(other.notifyOrderUpdates, notifyOrderUpdates) || other.notifyOrderUpdates == notifyOrderUpdates)&&(identical(other.notifyOffers, notifyOffers) || other.notifyOffers == notifyOffers)&&(identical(other.isGuest, isGuest) || other.isGuest == isGuest));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _Profile&&(identical(other.id, id) || other.id == id)&&(identical(other.phone, phone) || other.phone == phone)&&(identical(other.fullName, fullName) || other.fullName == fullName)&&(identical(other.email, email) || other.email == email)&&(identical(other.dob, dob) || other.dob == dob)&&(identical(other.gender, gender) || other.gender == gender)&&(identical(other.preferredPaymentMethod, preferredPaymentMethod) || other.preferredPaymentMethod == preferredPaymentMethod)&&(identical(other.notifyOrderUpdates, notifyOrderUpdates) || other.notifyOrderUpdates == notifyOrderUpdates)&&(identical(other.notifyOffers, notifyOffers) || other.notifyOffers == notifyOffers)&&(identical(other.notifyBackInStock, notifyBackInStock) || other.notifyBackInStock == notifyBackInStock)&&(identical(other.isGuest, isGuest) || other.isGuest == isGuest));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
 int get hashCode {
-    return Object.hash(runtimeType,id,phone,fullName,email,dob,gender,preferredPaymentMethod,notifyOrderUpdates,notifyOffers,isGuest);
+    return Object.hash(runtimeType,id,phone,fullName,email,dob,gender,preferredPaymentMethod,notifyOrderUpdates,notifyOffers,notifyBackInStock,isGuest);
 }
 
 @override
 String toString() {
-    return 'Profile(id: $id, phone: $phone, fullName: $fullName, email: $email, dob: $dob, gender: $gender, preferredPaymentMethod: $preferredPaymentMethod, notifyOrderUpdates: $notifyOrderUpdates, notifyOffers: $notifyOffers, isGuest: $isGuest)';
+    return 'Profile(id: $id, phone: $phone, fullName: $fullName, email: $email, dob: $dob, gender: $gender, preferredPaymentMethod: $preferredPaymentMethod, notifyOrderUpdates: $notifyOrderUpdates, notifyOffers: $notifyOffers, notifyBackInStock: $notifyBackInStock, isGuest: $isGuest)';
 }
 
 
@@ -279,7 +283,7 @@ abstract mixin class _$ProfileCopyWith<$Res> implements $ProfileCopyWith<$Res> {
   factory _$ProfileCopyWith(_Profile value, $Res Function(_Profile) _then) = __$ProfileCopyWithImpl;
 @override @useResult
 $Res call({
- String id, String? phone, String? fullName, String? email, DateTime? dob, String? gender, String? preferredPaymentMethod, bool notifyOrderUpdates, bool notifyOffers, bool isGuest
+ String id, String? phone, String? fullName, String? email, DateTime? dob, String? gender, String? preferredPaymentMethod, bool notifyOrderUpdates, bool notifyOffers, bool notifyBackInStock, bool isGuest
 });
 
 
@@ -296,7 +300,7 @@ class __$ProfileCopyWithImpl<$Res>
 
 /// Create a copy of Profile
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? phone = freezed,Object? fullName = freezed,Object? email = freezed,Object? dob = freezed,Object? gender = freezed,Object? preferredPaymentMethod = freezed,Object? notifyOrderUpdates = null,Object? notifyOffers = null,Object? isGuest = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? id = null,Object? phone = freezed,Object? fullName = freezed,Object? email = freezed,Object? dob = freezed,Object? gender = freezed,Object? preferredPaymentMethod = freezed,Object? notifyOrderUpdates = null,Object? notifyOffers = null,Object? notifyBackInStock = null,Object? isGuest = null,}) {
   return _then(_Profile(
 id: null == id ? _self.id : id // ignore: cast_nullable_to_non_nullable
 as String,phone: freezed == phone ? _self.phone : phone // ignore: cast_nullable_to_non_nullable
@@ -307,6 +311,7 @@ as DateTime?,gender: freezed == gender ? _self.gender : gender // ignore: cast_n
 as String?,preferredPaymentMethod: freezed == preferredPaymentMethod ? _self.preferredPaymentMethod : preferredPaymentMethod // ignore: cast_nullable_to_non_nullable
 as String?,notifyOrderUpdates: null == notifyOrderUpdates ? _self.notifyOrderUpdates : notifyOrderUpdates // ignore: cast_nullable_to_non_nullable
 as bool,notifyOffers: null == notifyOffers ? _self.notifyOffers : notifyOffers // ignore: cast_nullable_to_non_nullable
+as bool,notifyBackInStock: null == notifyBackInStock ? _self.notifyBackInStock : notifyBackInStock // ignore: cast_nullable_to_non_nullable
 as bool,isGuest: null == isGuest ? _self.isGuest : isGuest // ignore: cast_nullable_to_non_nullable
 as bool,
   ));

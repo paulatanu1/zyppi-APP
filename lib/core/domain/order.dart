@@ -65,6 +65,13 @@ abstract class Order with _$Order {
 
     /// What came back for [removedItemNames] (refund, wallet or less cash).
     @Default(0) int removedValuePaise,
+
+    /// Checkout's "No doorbell" / "Leave at door"… (server keys, e.g.
+    /// `no_doorbell`); sent with the order, shown on tracking.
+    @Default(<String>[]) List<String> deliveryInstructions,
+
+    /// The customer's 1–5 stars for the whole order (rateOrder), if given.
+    int? ratingStars,
   }) = _Order;
 
   factory Order.fromJson(Map<String, dynamic> json) => _$OrderFromJson(json);

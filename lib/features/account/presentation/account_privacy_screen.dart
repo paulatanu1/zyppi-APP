@@ -1,6 +1,8 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zippy/core/utils/launch.dart';
+import 'package:zippy/core/extras/application/extras_providers.dart';
 import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/account/account_repository.dart';
 import 'package:go_router/go_router.dart';
@@ -41,6 +43,18 @@ class AccountPrivacyScreen extends ConsumerWidget {
           SectionCard(
             child: Column(
               children: [for (final type in LegalTypes.forCustomer) link(type)],
+            ),
+          ),
+          const SizedBox(height: ZSpace.x3),
+          SectionCard(
+            title: 'yourData'.tr(),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('downloadDataExplainer'.tr(), style: text.bodyMedium),
+                const SizedBox(height: ZSpace.x4),
+                const _DownloadDataButton(),
+              ],
             ),
           ),
           const SizedBox(height: ZSpace.x3),
@@ -182,4 +196,41 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       ],
     );
   }
+}
+
+/// Builds the export (exportMyData) and opens its download link.
+class _DownloadDataButton extends ConsumerStatefulWidget {
+  const _DownloadDataButton();
+
+  @override
+  ConsumerState<_DownloadDataButton> createState() =>
+      _DownloadDataButtonState();
+}
+
+class _DownloadDataButtonState extends ConsumerState<_DownloadDataButton> {
+  bool _busy = false;
+
+  Future<void> _download() async {
+    setState(() => _busy = true);
+    try {
+      final url = await ref.read(extrasRepositoryProvider).exportMyData();
+      await openExternal(Uri.parse(url));
+    } catch (e) {
+      showError(e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => OutlinedButton.icon(
+    onPressed: _busy ? null : _download,
+    icon: _busy
+        ? const SizedBox.square(
+            dimension: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : const Icon(Icons.download_rounded),
+    label: Text('downloadMyData'.tr()),
+  );
 }
