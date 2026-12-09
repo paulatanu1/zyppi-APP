@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:zippy/core/data/profile_repository.dart';
 import 'package:zippy/core/domain/profile.dart';
@@ -8,8 +9,9 @@ import 'package:zippy/core/domain/profile.dart';
 class FirebaseProfileRepository implements ProfileRepository {
   final FirebaseAuth auth;
   final FirebaseFirestore firestore;
+  final FirebaseFunctions functions;
 
-  FirebaseProfileRepository(this.auth, this.firestore);
+  FirebaseProfileRepository(this.auth, this.firestore, this.functions);
 
   User get _user {
     final user = auth.currentUser;
@@ -36,7 +38,6 @@ class FirebaseProfileRepository implements ProfileRepository {
       notifyOrderUpdates: data['notifyOrderUpdates'] as bool? ?? true,
       notifyOffers: data['notifyOffers'] as bool? ?? false,
       notifyBackInStock: data['notifyBackInStock'] as bool? ?? true,
-      isGuest: user.isAnonymous,
     );
   }
 
@@ -62,6 +63,20 @@ class FirebaseProfileRepository implements ProfileRepository {
       if (name.isNotEmpty) 'fullName': name,
       if (user.email != null) 'email': user.email,
     });
+  }
+
+  /// The rules keep the phone write-once from the app; `updateMyPhone`
+  /// (functions/src/customer/phone.ts) changes it when no order is open.
+  @override
+  Future<void> changePhone(String phone) async {
+    try {
+      await functions.httpsCallable('updateMyPhone').call({'phone': phone});
+    } on FirebaseFunctionsException catch (e) {
+      if (e.code == 'failed-precondition' && e.message == 'ACTIVE_ORDERS') {
+        throw const PhoneLockedException();
+      }
+      rethrow;
+    }
   }
 
   @override

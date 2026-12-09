@@ -9,10 +9,13 @@ import 'package:zippy/features/search/application/search_provider.dart';
 import 'package:zippy/core/data/search_suggestions_provider.dart';
 import 'package:zippy/features/search/data/recent_searches.dart';
 import 'package:zippy/features/search/widgets/product_list_row.dart';
+import 'package:zippy/core/marketplace/application/marketplace_providers.dart';
+import 'package:zippy/features/filter/presentation/filter_screen.dart';
 
 /// docs/screens/light/08-search.png. Before typing: recent searches (this
-/// device) and "Try searching" suggestions. Left out: trending tiles and
-/// "See all N results" (every result is already listed).
+/// device) and "Try searching" suggestions. Results sit on a white card,
+/// out-of-stock last; no results offers "Request this product". Left out:
+/// trending tiles and "See all N results" (every result is listed).
 class SearchScreen extends ConsumerStatefulWidget {
   const SearchScreen({super.key});
 
@@ -67,7 +70,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     final notifier = ref.read(searchProvider.notifier);
     // A product with no variant can't be shown or added; dropping it here
     // (not in the list builder) keeps the dividers even.
-    final results = state.results.where((p) => p.variants.isNotEmpty).toList();
+    final sellable = state.results.where((p) => p.variants.isNotEmpty);
+    // Out-of-stock last, keeping the search order otherwise.
+    final inStock = inStockIn(ref.watch(shoppingAreaIdProvider));
+    final results = [
+      ...sellable.where(inStock),
+      ...sellable.where((p) => !inStock(p)),
+    ];
 
     final Widget body;
     if (state.error != null) {
@@ -110,32 +119,55 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     } else if (state.query.trim().isEmpty) {
       body = _IdleSuggestions(onPick: _useSuggestion);
     } else if (results.isEmpty) {
-      body = _Message(
-        icon: Icons.search_off_rounded,
-        text: 'noProductsFound'.tr(),
-      );
+      body = _NoResults(query: state.query.trim(), onPick: _useSuggestion);
     } else {
-      body = ListView.separated(
+      // Results sit on one white card (redesign, 2026-12).
+      body = CustomScrollView(
         keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-        padding: const EdgeInsets.fromLTRB(
-          ZSpace.screen,
-          ZSpace.x4,
-          ZSpace.screen,
-          ZSpace.x6,
-        ),
-        itemCount: results.length + 1,
-        separatorBuilder: (context, index) => index == 0
-            ? const SizedBox.shrink()
-            : Divider(height: 1, color: z.line),
-        itemBuilder: (context, index) => index == 0
-            ? Text(
-                'resultsFor'.tr(args: [state.query.trim()]).toUpperCase(),
+        slivers: [
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              ZSpace.screen,
+              ZSpace.x4,
+              ZSpace.screen,
+              ZSpace.x2,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Text(
+                '${'resultsFor'.tr(args: [state.query.trim()])} · ${results.length}'
+                    .toUpperCase(),
                 style: t.labelSmall!.copyWith(
-                  color: z.ink3,
+                  color: z.ink2,
+                  fontWeight: FontWeight.w800,
                   letterSpacing: 1.1,
                 ),
-              )
-            : ProductListRow(product: results[index - 1], query: state.query),
+              ),
+            ),
+          ),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(
+              ZSpace.screen,
+              0,
+              ZSpace.screen,
+              ZSpace.x6,
+            ),
+            sliver: DecoratedSliver(
+              decoration: z.card(),
+              sliver: SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: ZSpace.x3),
+                sliver: SliverList.separated(
+                  itemCount: results.length,
+                  separatorBuilder: (context, index) =>
+                      Divider(height: 1, color: z.line),
+                  itemBuilder: (context, index) => ProductListRow(
+                    product: results[index],
+                    query: state.query,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
       );
     }
 
@@ -167,28 +199,44 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     tooltip: 'back'.tr(),
                   ),
                   Expanded(
-                    child: ValueListenableBuilder(
-                      valueListenable: searchController,
-                      builder: (context, value, _) => TextField(
-                        controller: searchController,
-                        autofocus: value.text.isEmpty,
-                        onChanged: notifier.search,
-                        onSubmitted: _recent.add,
-                        textInputAction: TextInputAction.search,
-                        decoration: InputDecoration(
-                          hintText: 'searchStoreHint'.tr(),
-                          isDense: true,
-                          prefixIcon: Icon(Icons.search_rounded, color: z.ink3),
-                          suffixIcon: value.text.isEmpty
-                              ? null
-                              : IconButton(
-                                  onPressed: _clear,
-                                  tooltip: 'clearSearch'.tr(),
-                                  icon: Icon(
-                                    Icons.cancel_outlined,
-                                    color: z.ink3,
+                    // Purple outline with a soft lilac ring (redesign).
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: ZRadius.all(ZRadius.input),
+                        boxShadow: [
+                          BoxShadow(color: z.brandSoft, spreadRadius: 4),
+                        ],
+                      ),
+                      child: ValueListenableBuilder(
+                        valueListenable: searchController,
+                        builder: (context, value, _) => TextField(
+                          controller: searchController,
+                          autofocus: value.text.isEmpty,
+                          onChanged: notifier.search,
+                          onSubmitted: _recent.add,
+                          textInputAction: TextInputAction.search,
+                          decoration: InputDecoration(
+                            hintText: 'searchStoreHint'.tr(),
+                            isDense: true,
+                            filled: true,
+                            fillColor: z.surface,
+                            enabledBorder: _ring(z),
+                            focusedBorder: _ring(z),
+                            prefixIcon: Icon(
+                              Icons.search_rounded,
+                              color: z.ink3,
+                            ),
+                            suffixIcon: value.text.isEmpty
+                                ? null
+                                : IconButton(
+                                    onPressed: _clear,
+                                    tooltip: 'clearSearch'.tr(),
+                                    icon: Icon(
+                                      Icons.cancel_outlined,
+                                      color: z.ink3,
+                                    ),
                                   ),
-                                ),
+                          ),
                         ),
                       ),
                     ),
@@ -200,6 +248,100 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ],
         ),
       ),
+    );
+  }
+}
+
+OutlineInputBorder _ring(ZColors z) => OutlineInputBorder(
+  borderRadius: ZRadius.all(ZRadius.input),
+  borderSide: BorderSide(color: z.brand, width: 2),
+);
+
+/// Nothing matched: say so, suggest other words, and let the customer ask
+/// the store to stock it (opens support chat with the request typed in).
+class _NoResults extends ConsumerWidget {
+  const _NoResults({required this.query, required this.onPick});
+
+  final String query;
+  final ValueChanged<String> onPick;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final z = context.z;
+    final t = Theme.of(context).textTheme;
+    final suggestions = ref.watch(searchSuggestionsProvider).value ?? const [];
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: const EdgeInsets.all(ZSpace.x6),
+      children: [
+        Center(
+          child: ZEntrance(
+            child: Container(
+              width: 64,
+              height: 64,
+              decoration: BoxDecoration(
+                color: z.brandSoft,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(Icons.search_rounded, size: 28, color: z.brandText),
+            ),
+          ),
+        ),
+        const SizedBox(height: ZSpace.x3),
+        Semantics(
+          header: true,
+          liveRegion: true,
+          child: Text(
+            'noResultsFor'.tr(args: [query]),
+            textAlign: TextAlign.center,
+            style: t.titleMedium,
+          ),
+        ),
+        const SizedBox(height: ZSpace.x2),
+        Text(
+          'noResultsHint'.tr(),
+          textAlign: TextAlign.center,
+          style: t.bodyMedium!.copyWith(color: z.ink2),
+        ),
+        const SizedBox(height: ZSpace.x4),
+        Center(
+          child: OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, ZSize.touch),
+            ),
+            onPressed: () => context.push(
+              Uri(
+                path: '/supportChat',
+                queryParameters: {
+                  'draft': 'requestProductDraft'.tr(args: [query]),
+                },
+              ).toString(),
+            ),
+            icon: const Icon(Icons.add_shopping_cart_rounded),
+            label: Text('requestThisProduct'.tr()),
+          ),
+        ),
+        if (suggestions.isNotEmpty) ...[
+          const SizedBox(height: ZSpace.x6),
+          Text(
+            'trySearching'.tr().toUpperCase(),
+            style: t.labelSmall!.copyWith(color: z.ink3, letterSpacing: 1.1),
+          ),
+          const SizedBox(height: ZSpace.x2),
+          Wrap(
+            spacing: ZSpace.x2,
+            runSpacing: ZSpace.x2,
+            children: [
+              for (final s in suggestions)
+                ZChip(
+                  label: s,
+                  icon: Icons.trending_up_rounded,
+                  onTap: () => onPick(s),
+                ),
+            ],
+          ),
+        ],
+      ],
     );
   }
 }

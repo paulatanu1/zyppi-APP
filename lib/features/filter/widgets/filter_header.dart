@@ -12,7 +12,10 @@ class FilterHeader extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text('filters'.tr(), style: Theme.of(context).textTheme.titleMedium!),
+        Text(
+          'sortAndFilter'.tr(),
+          style: Theme.of(context).textTheme.titleMedium!,
+        ),
         IconButton(
           onPressed: onCrossIconClicked,
           icon: Icon(Icons.close, color: context.z.ink),

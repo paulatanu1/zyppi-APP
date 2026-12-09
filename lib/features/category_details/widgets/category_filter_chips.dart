@@ -1,14 +1,13 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
 import 'package:zippy/core/domain/product_filter.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_chrome.dart';
 import 'package:zippy/features/filter/presentation/filter_screen.dart';
 
 /// docs/screens/light/06-category.png's chip row: Filter (opens the filter
-/// screen, shows the active count) · Sort (sheet) · Offers (toggles
+/// sheet, shows the active count) · Sort (sheet) · Offers (toggles
 /// "only discounted"). All three edit [productFilterProvider].
 class CategoryFilterChips extends ConsumerWidget {
   const CategoryFilterChips({super.key, required this.categoryId});
@@ -30,7 +29,7 @@ class CategoryFilterChips extends ConsumerWidget {
             icon: Icons.tune_rounded,
             label: 'filters'.tr(),
             count: filter.activeCount,
-            onTap: () => context.push('/filterScreen?categoryId=$categoryId'),
+            onTap: () => showFilterSheet(context, categoryId),
           ),
           const SizedBox(width: ZSpace.x2),
           ZChip(

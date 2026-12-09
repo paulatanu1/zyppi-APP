@@ -57,7 +57,7 @@ class MemoryFavourites implements FavouritesRepository {
 
 var _boxCount = 0;
 
-/// Cart (guest: local Hive store, no remote) and favourites overrides.
+/// Cart (local Hive store, no remote) and favourites overrides.
 /// Call `Hive.init` in `setUpAll` first.
 Future<List<Override>> cartAndFavouritesOverrides(
   WidgetTester tester, {

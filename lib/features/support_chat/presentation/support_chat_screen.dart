@@ -12,15 +12,24 @@ import 'package:zippy/core/widgets/z_motion.dart';
 import 'package:zippy/features/support_chat/application/support_chat_providers.dart';
 import 'package:zippy/features/support_chat/domain/support_chat.dart';
 import 'package:zippy/features/report_problem/presentation/start_return.dart';
+import 'package:zippy/core/common_widgets/catalog_image.dart';
+import 'package:zippy/core/domain/order_item.dart';
+import 'package:zippy/core/order/application/order_by_id_provider.dart';
+import 'package:zippy/features/your_order/presentation/order_details_screen.dart'
+    show orderStatusLabel;
 
 /// In-app support: the Zyppi assistant answers first (a free retrieval
 /// bot in Cloud Functions — functions/src/support), then hands off to the
 /// team, with WhatsApp / Call as the fallback. Opened from order tracking
 /// (about that order) and from Help (general).
 class SupportChatScreen extends ConsumerWidget {
-  const SupportChatScreen({super.key, this.orderId});
+  const SupportChatScreen({super.key, this.orderId, this.draft});
 
   final String? orderId;
+
+  /// Typed into the message box, not sent (e.g. search's "Request this
+  /// product").
+  final String? draft;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -31,10 +40,10 @@ class SupportChatScreen extends ConsumerWidget {
       backgroundColor: context.z.bg,
       body: SafeArea(
         child: open.value != null
-            ? _ChatView(chatId: open.value!, orderId: orderId)
+            ? _ChatView(chatId: open.value!, orderId: orderId, draft: draft)
             : Column(
                 children: [
-                  _Header(orderId: orderId, chat: null),
+                  _Header(chat: null),
                   Expanded(
                     child: open.hasError
                         ? _Problem(
@@ -53,17 +62,17 @@ class SupportChatScreen extends ConsumerWidget {
 }
 
 class _ChatView extends ConsumerStatefulWidget {
-  const _ChatView({required this.chatId, required this.orderId});
+  const _ChatView({required this.chatId, required this.orderId, this.draft});
 
   final String chatId;
-  final String? orderId;
+  final String? orderId, draft;
 
   @override
   ConsumerState<_ChatView> createState() => _ChatViewState();
 }
 
 class _ChatViewState extends ConsumerState<_ChatView> {
-  final _input = TextEditingController();
+  late final _input = TextEditingController(text: widget.draft);
   bool _sending = false;
 
   @override
@@ -121,12 +130,12 @@ class _ChatViewState extends ConsumerState<_ChatView> {
     return Column(
       children: [
         _Header(
-          orderId: widget.orderId,
           chat: chat,
           onTalkToPerson: botOn && status == SupportChatStatus.bot
               ? _requestAgent
               : null,
         ),
+        if (widget.orderId != null) _OrderPin(orderId: widget.orderId!),
         Expanded(
           child: messages != null
               ? _Messages(
@@ -170,13 +179,8 @@ class _ChatViewState extends ConsumerState<_ChatView> {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({
-    required this.orderId,
-    required this.chat,
-    this.onTalkToPerson,
-  });
+  const _Header({required this.chat, this.onTalkToPerson});
 
-  final String? orderId;
   final SupportChat? chat;
   final VoidCallback? onTalkToPerson;
 
@@ -191,11 +195,12 @@ class _Header extends StatelessWidget {
       _ => ('supportStatusBot'.tr(), z.ok),
     };
 
-    // Floating Cards: the header sits on the page, no divider.
     return Material(
       color: z.bg,
       child: Container(
-        decoration: const BoxDecoration(),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: z.line)),
+        ),
         padding: const EdgeInsets.fromLTRB(
           ZSpace.x1,
           ZSpace.x2,
@@ -214,10 +219,42 @@ class _Header extends StatelessWidget {
                   context.canPop() ? context.pop() : context.go('/navBar'),
               icon: Icon(Icons.arrow_back_ios_new_rounded, color: z.ink),
             ),
-            CircleAvatar(
-              radius: 20,
-              backgroundColor: z.brandSoft,
-              child: Icon(Icons.support_agent_rounded, color: z.brandText),
+            // The purple Z with a status dot (redesign, 2026-12).
+            ExcludeSemantics(
+              child: SizedBox.square(
+                dimension: 42,
+                child: Stack(
+                  children: [
+                    Container(
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: z.brand,
+                        shape: BoxShape.circle,
+                      ),
+                      child: Text(
+                        'Z',
+                        style: t.titleMedium!.copyWith(
+                          color: z.onBrand,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        width: 12,
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: statusColor,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: z.bg, width: 2),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
             const SizedBox(width: ZSpace.x3),
             Expanded(
@@ -243,9 +280,8 @@ class _Header extends StatelessWidget {
                       const SizedBox(width: ZSpace.x1),
                       Flexible(
                         child: Text(
-                          orderId == null
-                              ? statusLabel
-                              : '$statusLabel · ${'supportAboutOrder'.tr(args: [shortOrderId(orderId!)])}',
+                          // The order itself is pinned under the header.
+                          statusLabel,
                           style: t.bodySmall,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -542,7 +578,10 @@ class _Composer extends StatelessWidget {
     return Material(
       color: z.surface,
       child: Container(
-        decoration: BoxDecoration(color: z.surface, boxShadow: z.barShadow),
+        decoration: BoxDecoration(
+          color: z.surface,
+          border: Border(top: BorderSide(color: z.line)),
+        ),
         padding: const EdgeInsets.fromLTRB(
           ZSpace.screen,
           ZSpace.x2,
@@ -564,6 +603,9 @@ class _Composer extends StatelessWidget {
                 decoration: InputDecoration(
                   hintText: 'supportComposerHint'.tr(),
                   counterText: '',
+                  border: _pill(z.line2),
+                  enabledBorder: _pill(z.line2),
+                  focusedBorder: _pill(z.brand),
                 ),
               ),
             ),
@@ -574,14 +616,125 @@ class _Composer extends StatelessWidget {
                 backgroundColor: z.brand,
                 foregroundColor: z.onBrand,
                 minimumSize: const Size.square(ZSize.input),
-                shape: RoundedRectangleBorder(
-                  borderRadius: ZRadius.all(ZRadius.input),
-                ),
+                shape: const CircleBorder(),
               ),
               onPressed: sending ? null : onSend,
               icon: const Icon(Icons.send_rounded),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+OutlineInputBorder _pill(Color color) => OutlineInputBorder(
+  borderRadius: ZRadius.all(999),
+  borderSide: BorderSide(color: color),
+);
+
+/// The order this chat is about, pinned above the messages: item photos,
+/// number and status; opens the order.
+class _OrderPin extends ConsumerWidget {
+  const _OrderPin({required this.orderId});
+
+  final String orderId;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final z = context.z;
+    final t = Theme.of(context).textTheme;
+    final order = ref.watch(orderByIdProvider(orderId)).value;
+    final photos = [
+      for (final item in order?.items ?? const <OrderItem>[])
+        if (item.image != null) item.image!,
+    ].take(3).toList();
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+        ZSpace.screen,
+        ZSpace.x3,
+        ZSpace.screen,
+        0,
+      ),
+      child: Material(
+        color: z.surface,
+        borderRadius: ZRadius.all(ZRadius.card),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () => context.push('/orderDetailsScreen?orderId=$orderId'),
+          child: Container(
+            constraints: const BoxConstraints(minHeight: ZSize.touch + 12),
+            padding: const EdgeInsets.all(ZSpace.x2 + 2),
+            decoration: BoxDecoration(
+              borderRadius: ZRadius.all(ZRadius.card),
+              border: Border.all(color: z.line),
+            ),
+            child: Row(
+              children: [
+                if (photos.isEmpty)
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: z.brandSoft,
+                      borderRadius: ZRadius.all(12),
+                    ),
+                    child: Icon(
+                      Icons.receipt_long_rounded,
+                      size: 20,
+                      color: z.brandText,
+                    ),
+                  )
+                else
+                  SizedBox(
+                    width: 36.0 + 24 * (photos.length - 1),
+                    height: 36,
+                    child: Stack(
+                      children: [
+                        for (final (i, image) in photos.indexed)
+                          Positioned(
+                            left: 24.0 * i,
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              clipBehavior: Clip.antiAlias,
+                              decoration: BoxDecoration(
+                                color: z.surface2,
+                                borderRadius: ZRadius.all(10),
+                                border: Border.all(color: z.surface, width: 2),
+                              ),
+                              child: CatalogImage(image: image),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(width: ZSpace.x3),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'supportAboutOrder'.tr(args: [shortOrderId(orderId)]),
+                        style: t.labelLarge,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      if (order != null)
+                        Text(
+                          orderStatusLabel(order.status),
+                          style: t.bodySmall!.copyWith(color: z.ink2),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: z.ink3),
+              ],
+            ),
+          ),
         ),
       ),
     );

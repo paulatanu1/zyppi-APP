@@ -7,8 +7,6 @@ import 'package:zippy/features/auth/email/presentation/forgot_password_screen.da
 import 'package:zippy/features/auth/email/presentation/register_screen.dart';
 import 'package:zippy/features/auth/google_sign_in/data/google_auth_repository_impl.dart';
 import 'package:zippy/features/auth/google_sign_in/domain/google_auth_repository.dart';
-import 'package:zippy/features/auth/guest/data/guest_auth_repository_impl.dart';
-import 'package:zippy/features/auth/guest/domain/guest_auth_repository.dart';
 import 'package:zippy/features/auth/login/presentation/login_screen.dart';
 import 'package:zippy/features/auth/session/auth_session.dart';
 
@@ -19,17 +17,11 @@ class _Google implements GoogleAuthRepository {
   Future<String?> signIn() async => null;
 }
 
-class _Guest implements GuestAuthRepository {
-  @override
-  Future<String?> signIn() async => null;
-}
-
 void main() {
   ProviderContainer container() {
     final c = ProviderContainer(
       overrides: [
         googleAuthRepositoryProvider.overrideWithValue(_Google()),
-        guestAuthRepositoryProvider.overrideWithValue(_Guest()),
         currentAccountProvider.overrideWithValue((
           uid: 'uid-1',
           name: 'Riya Sen',

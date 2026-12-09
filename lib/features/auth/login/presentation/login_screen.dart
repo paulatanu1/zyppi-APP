@@ -13,12 +13,11 @@ import 'package:zippy/core/utils/snack_bar.dart';
 import 'package:zippy/features/auth/email/data/email_auth_repository_impl.dart';
 import 'package:zippy/features/auth/email/domain/email_auth_repository.dart';
 import 'package:zippy/features/auth/google_sign_in/application/google_provider.dart';
-import 'package:zippy/features/auth/guest/application/guest_provider.dart';
 import 'package:zippy/features/auth/session/auth_session.dart';
 import 'package:zippy/features/auth/widgets/auth_widgets.dart';
 
-/// "Log in or sign up": Google first, then email and password, then
-/// guest browsing. There is no phone-number sign-in; the number is
+/// "Log in or sign up": Google first, then email and password. There is
+/// no guest mode and no phone-number sign-in; the number is
 /// collected at sign-up (or right after a first Google sign-in).
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
@@ -89,7 +88,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final z = context.z;
     final t = Theme.of(context).textTheme;
     final googleLoading = ref.watch(googleProvider).loading == true;
-    final guestLoading = ref.watch(guestProvider);
 
     return Scaffold(
       backgroundColor: z.themeBg,
@@ -209,21 +207,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Center(
-                        child: guestLoading
-                            ? const CircularProgressIndicator()
-                            : TextButton(
-                                onPressed: () {
-                                  _consent();
-                                  ref.read(guestProvider.notifier).signIn();
-                                },
-                                child: Text('continueAsGuest'.tr()),
-                              ),
-                      ),
-                      const SizedBox(height: ZSpace.x2),
-                      const LegalConsentNotice(),
-                    ],
+                    children: [const LegalConsentNotice()],
                   ),
                 ),
               ),

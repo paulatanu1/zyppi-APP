@@ -12,7 +12,7 @@ import 'package:zippy/features/auth/session/auth_session.dart';
 import 'package:zippy/features/auth/widgets/auth_widgets.dart';
 
 /// "One last step": the mobile number for an account that has none yet
-/// (after a first Google sign-in, or a guest saving their account). Riders
+/// (after a first Google sign-in, or an older account at checkout). Riders
 /// call it, so ordering needs it. No OTP; checked as typed.
 class AddPhoneScreen extends ConsumerStatefulWidget {
   const AddPhoneScreen({super.key});

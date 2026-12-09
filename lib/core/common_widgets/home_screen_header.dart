@@ -16,10 +16,10 @@ import 'package:zippy/features/home_screen/widgets/address_sheet.dart';
 /// The search bar lives in HomeScreen's pinned header just below, so it
 /// stays reachable while scrolling. HomeScreen paints the status-bar strip
 /// above it in the same colour.
-/// "GOOD EVENING, ATANU" by the hour; "ZYPPI EXPRESS" for guests and
-/// accounts without a name.
+/// "GOOD EVENING, ATANU" by the hour; "ZYPPI EXPRESS" for accounts
+/// without a name.
 String homeGreeting(Profile? profile, DateTime now) {
-  final name = profile == null || profile.isGuest
+  final name = profile == null
       ? ''
       : (profile.fullName ?? '').trim().split(RegExp(r'\s+')).first;
   if (name.isEmpty) return 'zyppiExpress'.tr();
@@ -192,8 +192,8 @@ class _AddressRow extends ConsumerWidget {
   }
 }
 
-/// The user's initial (person icon until the profile loads, or for
-/// guests); opens the Account tab.
+/// The user's initial (person icon until the profile loads, or without a
+/// name); opens the Account tab.
 class _Avatar extends ConsumerWidget {
   const _Avatar();
 
@@ -202,7 +202,7 @@ class _Avatar extends ConsumerWidget {
     final z = context.z;
     final profile = ref.watch(profileProvider).value;
     final name = profile?.fullName?.trim() ?? '';
-    final initial = profile == null || profile.isGuest || name.isEmpty
+    final initial = profile == null || name.isEmpty
         ? null
         : name.characters.first.toUpperCase();
 

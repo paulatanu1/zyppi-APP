@@ -20,7 +20,6 @@ import 'package:zippy/features/account/presentation/account_privacy_screen.dart'
 import 'package:zippy/features/account/presentation/account_screen.dart';
 import 'package:zippy/features/account/presentation/notification_settings_screen.dart';
 import 'package:zippy/features/account/presentation/payment_settings_screen.dart';
-import 'package:zippy/features/auth/guest/presentation/guest_upgrade_screen.dart';
 import 'package:zippy/features/auth/login/presentation/login_screen.dart';
 import 'package:zippy/features/auth/add_phone/presentation/add_phone_screen.dart';
 import 'package:zippy/features/auth/email/presentation/forgot_password_screen.dart';
@@ -47,7 +46,8 @@ import 'package:zippy/features/support_chat/presentation/support_chat_screen.dar
 
 /// Open whether signed in or not (e.g. the terms from the login screen).
 /// `/addPhone` is shown both right after a first Google sign-in (not yet
-/// marked signed in) and to a guest saving their account (already in).
+/// marked signed in) and at checkout to an older account without a number
+/// (already in).
 const _publicRoutes = {'/legal', '/addPhone'};
 
 const _unauthenticatedRoutes = {
@@ -227,13 +227,6 @@ class Routes {
           }),
         ),
         GoRoute(
-          path: '/guestUpgradeScreen',
-          name: 'GuestUpgradeScreen',
-          builder: withHomeFallback(
-            (context, state) => const GuestUpgradeScreen(),
-          ),
-        ),
-        GoRoute(
           path: '/walletScreen',
           name: 'WalletScreen',
           builder: withHomeFallback((context, state) => const WalletScreen()),
@@ -332,6 +325,7 @@ class Routes {
           builder: withHomeFallback(
             (context, state) => SupportChatScreen(
               orderId: state.uri.queryParameters['orderId'],
+              draft: state.uri.queryParameters['draft'],
             ),
           ),
         ),

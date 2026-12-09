@@ -6,7 +6,7 @@ import 'package:zippy/core/order/data/order_repository_impl.dart';
 
 /// Home's "Buy again" row: products from the user's delivered orders, most
 /// recently ordered first, at today's catalog price (inactive products drop
-/// out). Empty for guests, new users, or if orders can't be read — the row
+/// out). Empty for new users, or if orders can't be read — the row
 /// is a convenience, so it hides rather than showing an error.
 final buyAgainProvider = FutureProvider.autoDispose<List<Product>>((ref) async {
   try {

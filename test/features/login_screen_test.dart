@@ -9,8 +9,6 @@ import 'package:zippy/features/auth/email/data/email_auth_repository_impl.dart';
 import 'package:zippy/features/auth/email/domain/email_auth_repository.dart';
 import 'package:zippy/features/auth/google_sign_in/data/google_auth_repository_impl.dart';
 import 'package:zippy/features/auth/google_sign_in/domain/google_auth_repository.dart';
-import 'package:zippy/features/auth/guest/data/guest_auth_repository_impl.dart';
-import 'package:zippy/features/auth/guest/domain/guest_auth_repository.dart';
 import 'package:zippy/features/auth/login/presentation/login_screen.dart';
 import 'package:zippy/features/auth/session/auth_session.dart';
 
@@ -40,11 +38,6 @@ class _Email implements EmailAuthRepository {
 }
 
 class _Google implements GoogleAuthRepository {
-  @override
-  Future<String?> signIn() async => null;
-}
-
-class _Guest implements GuestAuthRepository {
   @override
   Future<String?> signIn() async => null;
 }
@@ -90,7 +83,6 @@ void main() {
         overrides: [
           emailAuthRepositoryProvider.overrideWithValue(email),
           googleAuthRepositoryProvider.overrideWithValue(_Google()),
-          guestAuthRepositoryProvider.overrideWithValue(_Guest()),
           authSessionProvider.overrideWith(
             (ref) => session = _Session(ref, result),
           ),
@@ -186,16 +178,9 @@ void main() {
     expect(find.text('add-phone'), findsOneWidget);
   });
 
-  testWidgets('guest goes straight through and records consent', (
-    tester,
-  ) async {
+  testWidgets('there is no guest option', (tester) async {
     await pump(tester);
-    await tester.ensureVisible(find.text('continueAsGuest'));
-    await tester.tap(find.text('continueAsGuest'));
-    await tester.pump();
-
-    expect(find.text('legalAgreeRequired'), findsNothing);
-    expect(container(tester).read(legalAgreedAtLoginProvider), isTrue);
+    expect(find.text('continueAsGuest'), findsNothing);
   });
 
   testWidgets('Google sign-in records consent', (tester) async {

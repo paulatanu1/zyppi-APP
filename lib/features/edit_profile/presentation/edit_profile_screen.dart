@@ -1,13 +1,16 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:zippy/core/constants/constants.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zippy/core/data/provider/profile_provider.dart';
 import 'package:zippy/core/data/profile_repository_impl.dart';
 import 'package:zippy/core/domain/profile.dart';
 import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/core/utils/phone.dart';
+import 'package:zippy/core/data/profile_repository.dart';
+import 'package:zippy/core/domain/order.dart';
+import 'package:zippy/core/domain/order_status.dart';
 import 'package:zippy/features/auth/session/auth_session.dart';
 import 'package:zippy/features/edit_profile/widgets/text_input_field_container.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
@@ -37,6 +40,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   bool _saving = false;
   String? _nameError;
   String? _emailError;
+  String? _phoneError;
 
   @override
   void dispose() {
@@ -69,9 +73,31 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
       _emailError = email.isNotEmpty && !_emailPattern.hasMatch(email)
           ? 'invalidEmail'.tr()
           : null;
+      _phoneError = _newPhone() == false ? 'invalidPhone'.tr() : null;
     });
-    return _nameError == null && _emailError == null;
+    return _nameError == null && _emailError == null && _phoneError == null;
   }
+
+  /// The number to change to (`+91…`), null when unchanged, false when
+  /// what's typed isn't a valid mobile number.
+  Object? _newPhone() {
+    final typed = phController.text.trim();
+    final current = _loadedProfile?.phone ?? '';
+    if (typed == current) return null;
+    final phone = toIndianE164(typed);
+    if (phone == null) return false;
+    return phone == current ? null : phone;
+  }
+
+  /// An order, payment or return pickup in flight: riders and shops call
+  /// the number on it, so it can't change until delivery. The server
+  /// checks this too (updateMyPhone).
+  static bool _hasActiveOrder(List<Order> orders) => orders.any(
+    (o) =>
+        o.status == OrderStatus.placed ||
+        o.status == OrderStatus.packed ||
+        o.status == OrderStatus.outForDelivery,
+  );
 
   static String _formatDob(DateTime? dob) => dob == null
       ? ''
@@ -107,18 +133,28 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     final dob = dobController.text.isEmpty ? null : _dob;
 
     try {
-      await ref
-          .read(profileRepositoryProvider)
-          .updateProfile(
-            current.copyWith(
-              fullName: nameController.text.trim(),
-              email: emailController.text.trim().isEmpty
-                  ? null
-                  : emailController.text.trim(),
-              dob: dob,
-              gender: _gender,
-            ),
-          );
+      final repo = ref.read(profileRepositoryProvider);
+      // The number first: if it's refused, nothing else is half-saved.
+      if (_newPhone() case final String phone) {
+        try {
+          await repo.changePhone(phone);
+        } on PhoneLockedException {
+          if (mounted) {
+            setState(() => _phoneError = 'phoneLockedActiveOrder'.tr());
+          }
+          return;
+        }
+      }
+      await repo.updateProfile(
+        current.copyWith(
+          fullName: nameController.text.trim(),
+          email: emailController.text.trim().isEmpty
+              ? null
+              : emailController.text.trim(),
+          dob: dob,
+          gender: _gender,
+        ),
+      );
 
       container.invalidate(profileProvider);
       showSuccessToast(message: 'profileUpdated'.tr());
@@ -272,35 +308,52 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                           ],
                         ],
                       ),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          TextInputFieldContainer(
-                            controller: phController,
-                            inputFieldName: 'phoneNumber'.tr(),
-                            enabled: false,
-                          ),
-                          const SizedBox(height: ZSpace.x1),
-                          Row(
+                      Builder(
+                        builder: (context) {
+                          final locked = _hasActiveOrder(
+                            ref.watch(ordersProvider).value ?? const [],
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Icon(
-                                Icons.lock_outline_rounded,
-                                size: 14,
-                                color: z.ink3,
+                              TextInputFieldContainer(
+                                controller: phController,
+                                inputFieldName: 'phoneNumber'.tr(),
+                                keyboardType: TextInputType.phone,
+                                enabled: !locked,
+                                errorText: _phoneError,
+                                onChanged: (_) {
+                                  if (_phoneError != null) {
+                                    setState(() => _phoneError = null);
+                                  }
+                                },
                               ),
-                              const SizedBox(width: ZSpace.x1),
-                              Text('cantBeEdited'.tr(), style: t.bodySmall),
+                              const SizedBox(height: ZSpace.x1),
+                              Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Icon(
+                                    locked
+                                        ? Icons.lock_outline_rounded
+                                        : Icons.delivery_dining_rounded,
+                                    size: 14,
+                                    color: z.ink3,
+                                  ),
+                                  const SizedBox(width: ZSpace.x1),
+                                  Expanded(
+                                    child: Text(
+                                      (locked
+                                              ? 'phoneLockedActiveOrder'
+                                              : 'phoneUsedByRiders')
+                                          .tr(),
+                                      style: t.bodySmall,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ],
-                          ),
-                          TextButton(
-                            style: TextButton.styleFrom(
-                              padding: EdgeInsets.zero,
-                              alignment: Alignment.centerLeft,
-                            ),
-                            onPressed: () => context.push('/supportChat'),
-                            child: Text('changePhoneChat'.tr()),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ],
                   ),
