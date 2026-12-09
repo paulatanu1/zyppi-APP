@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -131,14 +133,25 @@ class OrderPlacedScreen extends ConsumerWidget {
                                 color: z.headerInk.withValues(alpha: .2),
                               ),
                             ),
+                            // A themed scooter carrying the Zyppi Z tile
+                            // (white tile, brand-purple Z, as in the launch
+                            // animation) instead of an off-palette picture.
                             child: ZLoop(
                               kind: ZLoopKind.bob,
                               repeats: 4,
-                              child: Image.asset(
-                                'assets/images/Splash-3.png',
-                                height: 180,
-                                fit: BoxFit.contain,
-                                excludeFromSemantics: true,
+                              child: ExcludeSemantics(
+                                child: CustomPaint(
+                                  size: const Size(220, 136),
+                                  painter: _ScooterPainter(
+                                    line: z.headerInk,
+                                    tile: z.headerInk,
+                                    mark: z.brand,
+                                    wheel: z.header,
+                                    markStyle: t.titleMedium!.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
                               ),
                             ),
                           ),
@@ -207,6 +220,9 @@ class OrderPlacedScreen extends ConsumerWidget {
                       OutlinedButton(
                         style: OutlinedButton.styleFrom(
                           minimumSize: const Size(0, ZSize.button),
+                          // The theme's outlined buttons are white; on the
+                          // purple page this one is see-through.
+                          backgroundColor: Colors.transparent,
                           foregroundColor: z.headerInk,
                           side: BorderSide(
                             color: z.headerInk.withValues(alpha: .5),
@@ -305,4 +321,111 @@ class _Details extends ConsumerWidget {
       child: child,
     );
   }
+}
+
+/// The delivery scooter of the redesign (review page, 2026-12) drawn in
+/// theme colours: a rounded tile with the Z on the rack, frame and wheels
+/// in [line], speed lines and a dashed road. Drawn on a 100×62 grid.
+class _ScooterPainter extends CustomPainter {
+  const _ScooterPainter({
+    required this.line,
+    required this.tile,
+    required this.mark,
+    required this.wheel,
+    required this.markStyle,
+  });
+
+  final Color line, tile, mark, wheel;
+  final TextStyle markStyle;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final k = size.height / 68;
+    canvas
+      ..save()
+      ..translate((size.width - 100 * k) / 2 + 8 * k, 0)
+      ..scale(k);
+
+    final stroke = Paint()
+      ..color = line
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Speed lines.
+    final soft = Paint()
+      ..color = line.withValues(alpha: .5)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    canvas
+      ..drawLine(const Offset(-14, 22), const Offset(-2, 22), soft)
+      ..drawLine(const Offset(-20, 32), const Offset(-6, 32), soft);
+
+    // The Z tile on the rack.
+    final box = RRect.fromRectAndRadius(
+      const Rect.fromLTWH(4, 4, 34, 30),
+      const Radius.circular(8),
+    );
+    canvas.drawRRect(box, Paint()..color = tile);
+    final z = TextPainter(
+      text: TextSpan(
+        text: 'Z',
+        style: markStyle.copyWith(color: mark, height: 1),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    final zk = 18 / z.height;
+    canvas
+      ..save()
+      ..translate(21, 19)
+      ..scale(zk)
+      ..translate(-z.width / 2, -z.height / 2);
+    z.paint(canvas, Offset.zero);
+    canvas.restore();
+    z.dispose();
+
+    // Frame and handlebar.
+    canvas
+      ..drawPath(
+        Path()
+          ..moveTo(22, 38)
+          ..lineTo(66, 38)
+          ..lineTo(74, 22)
+          ..lineTo(84, 22),
+        stroke,
+      )
+      ..drawPath(
+        Path()
+          ..moveTo(84, 22)
+          ..lineTo(84, 12)
+          ..lineTo(90, 12),
+        stroke,
+      );
+
+    // Wheels.
+    for (final c in const [Offset(22, 50), Offset(80, 50)]) {
+      canvas
+        ..drawCircle(c, 9, Paint()..color = wheel)
+        ..drawCircle(c, 9, stroke);
+    }
+
+    // Dashed road under the wheels.
+    final road = Paint()
+      ..color = line.withValues(alpha: .35)
+      ..strokeWidth = 2.5
+      ..strokeCap = StrokeCap.round;
+    for (var x = -16.0; x < 108; x += 14) {
+      canvas.drawLine(Offset(x, 64), Offset(x + 7, 64), road);
+    }
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_ScooterPainter old) =>
+      old.line != line ||
+      old.tile != tile ||
+      old.mark != mark ||
+      old.wheel != wheel ||
+      old.markStyle != markStyle;
 }
