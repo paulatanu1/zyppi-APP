@@ -67,4 +67,32 @@ void main() {
       'pricey',
     ]);
   });
+
+  test('out-of-stock items go last, keeping their order', () {
+    bool inStock(Product p) => p.id != 'cheap';
+    expect(ids(ProductFilter.none.apply(products, inStock: inStock)), [
+      'mid',
+      'pricey',
+      'cheap',
+    ]);
+    expect(
+      ids(
+        const ProductFilter(sort: ProductSort.priceHighToLow)
+            .apply(products, inStock: (p) => p.id != 'pricey'),
+      ),
+      ['mid', 'cheap', 'pricey'],
+    );
+  });
+
+  test('in stock only drops what the area can\'t sell', () {
+    const filter = ProductFilter(inStockOnly: true);
+    expect(filter.isActive, isTrue);
+    expect(filter.activeCount, 1);
+    expect(ids(filter.apply(products, inStock: (p) => p.id != 'mid')), [
+      'cheap',
+      'pricey',
+    ]);
+    // Without a stock check nothing is dropped.
+    expect(ids(filter.apply(products)), ['cheap', 'mid', 'pricey']);
+  });
 }

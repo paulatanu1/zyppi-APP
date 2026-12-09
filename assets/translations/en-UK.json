@@ -661,5 +661,14 @@
   "whereToDeliver": "Where should we deliver?",
   "whereToDeliverBody": "We use your location once to find the Zyppi store nearest you. Your phone will ask for permission.",
   "searchForAddress": "Search for an address",
-  "notServiceableDetail": "No Zyppi store delivers to this spot yet. Tap below and we'll tell you when we open here."
+  "notServiceableDetail": "No Zyppi store delivers to this spot yet. Tap below and we'll tell you when we open here.",
+  "sortAndFilter": "Sort & filter",
+  "inStockOnly": "In stock only",
+  "inStockOnlyHint": "Hide items you can't order right now",
+  "clearAll": "Clear all",
+  "showNItems": {
+    "zero": "No items",
+    "one": "Show {} item",
+    "other": "Show {} items"
+  }
 }

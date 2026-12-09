@@ -109,4 +109,36 @@ void main() {
     expect(find.byType(SubcategoryRail), findsNothing);
     expect(find.text('Apple'), findsOneWidget);
   });
+
+  for (final dark in [false, true]) {
+    testWidgets('filter sheet: live count, clear all, show applies '
+        '(${dark ? 'dark' : 'light'})', (tester) async {
+      await pump(tester, [
+        _cat('c1', 'Fruits & Vegetables'),
+      ], theme: dark ? ZyppiTheme.dark : ZyppiTheme.light);
+
+      await tester.tap(find.text('Filters'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort & filter'), findsOneWidget);
+      expect(find.text('Show 3 items'), findsOneWidget);
+
+      // Every product is ₹50, so "Under ₹50" leaves nothing.
+      await tester.tap(find.textContaining('Under'));
+      await tester.pumpAndSettle();
+      expect(find.text('No items'), findsOneWidget);
+
+      await tester.tap(find.text('Clear all'));
+      await tester.pumpAndSettle();
+      expect(find.text('Show 3 items'), findsOneWidget);
+
+      await tester.tap(find.text('Price: low to high'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Show 3 items'));
+      await tester.pumpAndSettle();
+      expect(find.text('Sort & filter'), findsNothing);
+      // The sort chip now names the applied order.
+      expect(find.text('Price: low to high'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

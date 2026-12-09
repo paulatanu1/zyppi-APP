@@ -6,6 +6,7 @@ import 'package:zippy/core/cart/presentation/floating_cart_bar.dart';
 import 'package:zippy/core/common_widgets/primary_button.dart';
 import 'package:zippy/core/data/catalog_repository_impl.dart';
 import 'package:zippy/core/domain/product_filter.dart';
+import 'package:zippy/core/marketplace/application/marketplace_providers.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_motion.dart';
 import 'package:zippy/core/widgets/z_product_card.dart';
@@ -14,6 +15,7 @@ import 'package:zippy/features/category_details/widgets/category_details_header.
 import 'package:zippy/features/category_details/application/category_details_state.dart';
 import 'package:zippy/features/category_details/widgets/category_filter_chips.dart';
 import 'package:zippy/features/category_details/widgets/subcategory_rail.dart';
+import 'package:zippy/features/filter/presentation/filter_screen.dart';
 
 /// docs/screens/light/06-category.png: header, the sub-category rail on
 /// the left (hidden when the category has none), filter chips and a
@@ -28,7 +30,11 @@ class CategoryDetailsScreen extends ConsumerWidget {
     final state = ref.watch(categoryDetailsProvider(categoryId));
     final notifier = ref.read(categoryDetailsProvider(categoryId).notifier);
     final filter = ref.watch(productFilterProvider(categoryId));
-    final products = filter.apply(state.visibleProducts);
+    // Out-of-stock items last (and dropped with "In stock only").
+    final products = filter.apply(
+      state.visibleProducts,
+      inStock: inStockIn(ref.watch(shoppingAreaIdProvider)),
+    );
     final showRail =
         state.error == null &&
         state.category != null &&
