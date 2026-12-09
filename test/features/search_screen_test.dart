@@ -87,7 +87,7 @@ void main() {
     );
 
     await type(tester, 'app');
-    expect(find.text('RESULTS FOR “APP”'), findsOneWidget);
+    expect(find.text('RESULTS FOR “APP” · 2'), findsOneWidget);
     expect(find.textContaining('Shimla', findRichText: true), findsOneWidget);
     expect(find.textContaining('Juice', findRichText: true), findsOneWidget);
     expect(find.textContaining('Bread', findRichText: true), findsNothing);
@@ -113,7 +113,8 @@ void main() {
   testWidgets('no match shows the empty state', (tester) async {
     await pumpSearch(tester);
     await type(tester, 'zzz');
-    expect(find.text('No products found'), findsOneWidget);
+    expect(find.text('No results for “zzz”'), findsOneWidget);
+    expect(find.text('Request this product'), findsOneWidget);
   });
 
   for (final dark in [false, true]) {
@@ -147,7 +148,7 @@ void main() {
     await tester.tap(find.text('Brown Bread'));
     await tester.pump(const Duration(milliseconds: 400));
     await tester.pumpAndSettle();
-    expect(find.text('RESULTS FOR “BROWN BREAD”'), findsOneWidget);
+    expect(find.text('RESULTS FOR “BROWN BREAD” · 1'), findsOneWidget);
 
     // Clear empties the recent list.
     await tester.tap(find.byTooltip('Clear search'));

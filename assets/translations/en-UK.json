@@ -670,5 +670,9 @@
     "zero": "No items",
     "one": "Show {} item",
     "other": "Show {} items"
-  }
+  },
+  "noResultsFor": "No results for “{}”",
+  "noResultsHint": "Check the spelling or try a shorter word. This store may not stock it yet.",
+  "requestThisProduct": "Request this product",
+  "requestProductDraft": "Please stock “{}” in my store."
 }
