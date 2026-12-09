@@ -623,7 +623,14 @@ class _ConfirmSheet extends ConsumerWidget {
         else if (!location.serviceabilityChecked)
           // No point checked yet (permission off, nothing picked): ask
           // for a location rather than claiming we don't deliver.
-          const _PickLocationHint()
+          _WhereToDeliver(
+            onLocate: () => ref
+                .read(currentLocation.notifier)
+                .getCurrentLocation(requestPermission: true),
+            onSearch: ref.watch(featureFlagsProvider).placesSearch
+                ? onChange
+                : null,
+          )
         else
           _ServiceabilityBanner(
             serviceable: location.serviceArea != null,
@@ -651,21 +658,27 @@ class _ConfirmSheet extends ConsumerWidget {
             onChanged: onLabelChanged,
           ),
         ],
-        const SizedBox(height: ZSpace.x4),
-        FilledButton(
-          style: FilledButton.styleFrom(
-            minimumSize: const Size(0, ZSize.button),
+        // Not served here (or nothing picked yet): the note above offers
+        // "Notify me" / "Use current location" instead of a dead Confirm.
+        if (busy ||
+            location.serviceabilityError ||
+            location.serviceArea != null) ...[
+          const SizedBox(height: ZSpace.x4),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, ZSize.button),
+            ),
+            onPressed: !saving && !busy && location.serviceArea != null
+                ? onConfirm
+                : null,
+            child: saving
+                ? const SizedBox.square(
+                    dimension: 22,
+                    child: CircularProgressIndicator(strokeWidth: 2.5),
+                  )
+                : Text('confirmLocation'.tr()),
           ),
-          onPressed: !saving && !busy && location.serviceArea != null
-              ? onConfirm
-              : null,
-          child: saving
-              ? const SizedBox.square(
-                  dimension: 22,
-                  child: CircularProgressIndicator(strokeWidth: 2.5),
-                )
-              : Text('confirmLocation'.tr()),
-        ),
+        ],
         if (!addLocation)
           savedAddresses.maybeWhen(
             orElse: () => const SizedBox.shrink(),
@@ -814,16 +827,25 @@ class _Note extends StatelessWidget {
     required this.text,
     required this.background,
     required this.foreground,
+    this.iconColor,
+    this.detail,
     this.action,
   });
 
   final IconData icon;
   final String text;
   final Color background, foreground;
+
+  /// Defaults to [foreground].
+  final Color? iconColor;
+
+  /// A smaller second line under [text].
+  final String? detail;
   final Widget? action;
 
   @override
   Widget build(BuildContext context) {
+    final t = Theme.of(context).textTheme;
     return Container(
       padding: const EdgeInsets.symmetric(
         horizontal: ZSpace.x4,
@@ -834,14 +856,34 @@ class _Note extends StatelessWidget {
         borderRadius: ZRadius.all(ZRadius.input),
       ),
       child: Row(
+        crossAxisAlignment: detail == null
+            ? CrossAxisAlignment.center
+            : CrossAxisAlignment.start,
         children: [
-          Icon(icon, size: 20, color: foreground),
+          Icon(icon, size: 20, color: iconColor ?? foreground),
           const SizedBox(width: ZSpace.x2),
           Expanded(
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.labelLarge!
-                  .copyWith(color: foreground),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  text,
+                  style: t.labelLarge!.copyWith(
+                    color: foreground,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 3),
+                  Text(
+                    detail!,
+                    style: t.bodySmall!.copyWith(
+                      color: foreground,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
           ?action,
@@ -868,23 +910,30 @@ class _ServiceabilityBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final z = context.z;
+    // Ink text on the green tint: green text on it fails contrast.
     return serviceable
         ? _Note(
             icon: Icons.bolt_rounded,
             text: 'weDeliverHereShort'.tr(),
             background: z.okSoft,
-            foreground: z.ok,
+            foreground: z.ink,
+            iconColor: z.ok,
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Note(
-                icon: Icons.error_outline_rounded,
-                text: 'notServiceableYet'.tr(),
-                background: z.dangerSoft,
-                foreground: z.danger,
+              // Amber, not red: nothing is wrong, we just aren't here yet.
+              Semantics(
+                liveRegion: true,
+                child: _Note(
+                  icon: Icons.storefront_outlined,
+                  text: 'notServiceableYet'.tr(),
+                  detail: 'notServiceableDetail'.tr(),
+                  background: z.warnSoft,
+                  foreground: z.warn,
+                ),
               ),
-              const SizedBox(height: ZSpace.x2),
+              const SizedBox(height: ZSpace.x3),
               _WaitlistButton(lat: lat, lng: lng, label: label),
             ],
           );
@@ -929,11 +978,19 @@ class _WaitlistButtonState extends ConsumerState<_WaitlistButton> {
   }
 
   @override
-  Widget build(BuildContext context) => OutlinedButton.icon(
+  Widget build(BuildContext context) => FilledButton.icon(
+    style: FilledButton.styleFrom(minimumSize: const Size(0, ZSize.button)),
     onPressed: _busy || _joined ? null : _join,
-    icon: Icon(
-      _joined ? Icons.check_circle_rounded : Icons.notifications_none_rounded,
-    ),
+    icon: _busy
+        ? const SizedBox.square(
+            dimension: 20,
+            child: CircularProgressIndicator(strokeWidth: 2.5),
+          )
+        : Icon(
+            _joined
+                ? Icons.check_circle_rounded
+                : Icons.notifications_none_rounded,
+          ),
     label: Text((_joined ? 'waitlistJoined' : 'notifyWhenOpen').tr()),
   );
 }
@@ -956,17 +1013,53 @@ class _ServiceabilityError extends StatelessWidget {
   }
 }
 
-class _PickLocationHint extends StatelessWidget {
-  const _PickLocationHint();
+/// No point checked yet (first launch, permission not given): say why we
+/// want the location, then offer GPS first and search second.
+class _WhereToDeliver extends StatelessWidget {
+  const _WhereToDeliver({required this.onLocate, this.onSearch});
+
+  final VoidCallback onLocate;
+
+  /// Null when Places search is switched off.
+  final VoidCallback? onSearch;
 
   @override
   Widget build(BuildContext context) {
     final z = context.z;
-    return _Note(
-      icon: Icons.my_location_rounded,
-      text: 'pickLocationToCheck'.tr(),
-      background: z.surface2,
-      foreground: z.ink2,
+    final t = Theme.of(context).textTheme;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('whereToDeliver'.tr(), style: t.titleMedium),
+        ),
+        const SizedBox(height: ZSpace.x1),
+        Text(
+          'whereToDeliverBody'.tr(),
+          style: t.bodyMedium!.copyWith(color: z.ink2),
+        ),
+        const SizedBox(height: ZSpace.x3),
+        FilledButton.icon(
+          style: FilledButton.styleFrom(
+            minimumSize: const Size(0, ZSize.button),
+          ),
+          onPressed: onLocate,
+          icon: const Icon(Icons.my_location_rounded),
+          label: Text('useCurrentLocation'.tr()),
+        ),
+        if (onSearch != null) ...[
+          const SizedBox(height: ZSpace.x2),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, ZSize.touch),
+            ),
+            onPressed: onSearch,
+            icon: const Icon(Icons.search_rounded),
+            label: Text('searchForAddress'.tr()),
+          ),
+        ],
+      ],
     );
   }
 }

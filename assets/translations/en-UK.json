@@ -657,5 +657,9 @@
   "downloadDataExplainer": "Get your profile, saved addresses and orders as one file.",
   "downloadMyData": "Download my data",
   "notifyWhenOpen": "Notify me when Zyppi opens here",
-  "waitlistJoined": "We'll tell you when we open here"
+  "waitlistJoined": "We'll tell you when we open here",
+  "whereToDeliver": "Where should we deliver?",
+  "whereToDeliverBody": "We use your location once to find the Zyppi store nearest you. Your phone will ask for permission.",
+  "searchForAddress": "Search for an address",
+  "notServiceableDetail": "No Zyppi store delivers to this spot yet. Tap below and we'll tell you when we open here."
 }

@@ -83,13 +83,12 @@ void main() {
     expect(find.text('Work'), findsOneWidget);
   });
 
-  testWidgets('not serviceable: Confirm disabled', (tester) async {
+  testWidgets('not serviceable: Notify me instead of Confirm', (tester) async {
     await pump(tester, serviceable: false);
     expect(find.text("We don't deliver here yet"), findsOneWidget);
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
+    // No dead Confirm: "Notify me" is the one action.
+    expect(find.text('Confirm location'), findsNothing);
+    expect(find.text('Notify me when Zyppi opens here'), findsOneWidget);
   });
 
   testWidgets('adding an address shows the label chips', (tester) async {
