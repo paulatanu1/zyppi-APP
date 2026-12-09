@@ -9,6 +9,7 @@ import 'package:zippy/core/data/provider/shared_preference_provider.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/utils/phone.dart';
 import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/features/auth/guest/data/guest_upgrade_repository_impl.dart';
 import 'package:zippy/features/auth/guest/domain/guest_upgrade_repository.dart';
 import 'package:zippy/features/auth/widgets/auth_widgets.dart';
@@ -121,80 +122,128 @@ class _GuestUpgradeScreenState extends ConsumerState<GuestUpgradeScreen> {
     final z = context.z;
     final text = Theme.of(context).textTheme;
 
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(title: Text('saveAccount'.tr())),
-      body: SafeArea(
-        child: AutofillGroup(
-          child: ListView(
-            padding: const EdgeInsets.all(ZSpace.x5),
-            children: [
-              Container(
-                padding: const EdgeInsets.all(ZSpace.x3),
-                decoration: BoxDecoration(
-                  color: z.warnSoft,
-                  borderRadius: ZRadius.all(ZRadius.input),
-                ),
-                child: Text(
-                  'guestHint'.tr(),
-                  style: text.bodyMedium?.copyWith(
-                    color: z.warn,
-                    fontWeight: FontWeight.w700,
+    return AutofillGroup(
+      child: ZThemePage(
+        hero: ZHero(
+          title: 'saveAccount'.tr(),
+          subtitle: 'saveAccountBody'.tr(),
+          art: const ZHeroArt(icon: Icons.shield_outlined),
+        ),
+        children: [
+          Container(
+            padding: const EdgeInsets.all(ZSpace.x3),
+            decoration: BoxDecoration(
+              color: z.warnSoft,
+              borderRadius: ZRadius.all(14),
+              boxShadow: z.cardShadow,
+            ),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(Icons.person_outline_rounded, size: 20, color: z.warn),
+                const SizedBox(width: ZSpace.x3),
+                Expanded(
+                  child: Text(
+                    'guestHint'.tr(),
+                    style: text.bodyMedium?.copyWith(
+                      color: z.warn,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: ZSpace.x5),
-              Text('saveAccountTitle'.tr(), style: text.headlineSmall),
-              const SizedBox(height: ZSpace.x2),
-              Text(
-                'saveAccountBody'.tr(),
-                style: text.bodyMedium?.copyWith(color: z.ink2),
-              ),
-              const SizedBox(height: ZSpace.x5),
-              GoogleSignInButton(action: _busy ? () {} : _linkGoogle),
-              const SizedBox(height: ZSpace.x3),
-              if (!_emailForm)
-                OutlinedButton.icon(
-                  style: OutlinedButton.styleFrom(
-                    minimumSize: const Size(0, ZSize.button),
-                  ),
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() => _emailForm = true),
-                  icon: const Icon(Icons.mail_outline_rounded),
-                  label: Text('useEmailInstead'.tr()),
-                )
-              else ...[
-                AuthField(
-                  label: 'emailAddress'.tr(),
-                  controller: _email,
-                  error: _emailError,
-                  autofocus: true,
-                  keyboardType: TextInputType.emailAddress,
-                  textInputAction: TextInputAction.next,
-                  autofillHints: const [AutofillHints.email],
-                ),
-                const SizedBox(height: ZSpace.x3),
-                PasswordField(
-                  controller: _password,
-                  newPassword: true,
-                  error: _passwordError,
-                  onSubmitted: (_) => _linkEmail(),
-                  trailingLabel: Text(
-                    'passwordRule'.tr(),
-                    style: text.labelSmall!.copyWith(color: z.ink3),
-                  ),
-                ),
-                const SizedBox(height: ZSpace.x4),
-                BusyButton(
-                  label: 'saveAccount'.tr(),
-                  busy: _busy,
-                  onPressed: _linkEmail,
                 ),
               ],
-            ],
+            ),
           ),
-        ),
+          ZPageCard(
+            title: 'saveAccountTitle'.tr(),
+            padding: const EdgeInsets.fromLTRB(
+              ZSpace.x4,
+              ZSpace.x4,
+              ZSpace.x4,
+              ZSpace.x2,
+            ),
+            child: Column(
+              children: [
+                for (final (icon, key) in const [
+                  (Icons.receipt_long_rounded, 'guestKeepsOrders'),
+                  (Icons.location_on_outlined, 'guestKeepsAddresses'),
+                  (Icons.favorite_border_rounded, 'guestKeepsFavourites'),
+                  (Icons.local_offer_outlined, 'guestKeepsOffers'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: ZSpace.x2),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            color: z.brandSoft,
+                            borderRadius: ZRadius.all(ZRadius.control),
+                          ),
+                          child: Icon(icon, size: 19, color: z.brandText),
+                        ),
+                        const SizedBox(width: ZSpace.x3),
+                        Expanded(child: Text(key.tr(), style: text.labelLarge)),
+                        Icon(Icons.check_rounded, size: 20, color: z.ok),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          ZPageCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                GoogleSignInButton(action: _busy ? () {} : _linkGoogle),
+                const SizedBox(height: ZSpace.x3),
+                if (!_emailForm)
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, ZSize.button),
+                    ),
+                    onPressed: _busy
+                        ? null
+                        : () => setState(() => _emailForm = true),
+                    icon: const Icon(Icons.mail_outline_rounded),
+                    label: Text('useEmailInstead'.tr()),
+                  )
+                else ...[
+                  AuthField(
+                    label: 'emailAddress'.tr(),
+                    controller: _email,
+                    error: _emailError,
+                    autofocus: true,
+                    keyboardType: TextInputType.emailAddress,
+                    textInputAction: TextInputAction.next,
+                    autofillHints: const [AutofillHints.email],
+                  ),
+                  const SizedBox(height: ZSpace.x3),
+                  PasswordField(
+                    controller: _password,
+                    newPassword: true,
+                    error: _passwordError,
+                    onChanged: (_) => setState(() {}),
+                    onSubmitted: (_) => _linkEmail(),
+                    trailingLabel: Text(
+                      'passwordRule'.tr(),
+                      style: text.labelSmall!.copyWith(color: z.ink3),
+                    ),
+                  ),
+                  const SizedBox(height: ZSpace.x2),
+                  PasswordStrengthMeter(password: _password.text),
+                  const SizedBox(height: ZSpace.x4),
+                  BusyButton(
+                    label: 'saveAccount'.tr(),
+                    busy: _busy,
+                    onPressed: _linkEmail,
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }

@@ -7,6 +7,7 @@ import 'package:zippy/core/data/provider/profile_provider.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/utils/phone.dart';
 import 'package:zippy/core/utils/snack_bar.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/features/auth/session/auth_session.dart';
 import 'package:zippy/features/auth/widgets/auth_widgets.dart';
 
@@ -72,22 +73,22 @@ class _AddPhoneScreenState extends ConsumerState<AddPhoneScreen> {
         .toString()
         .toUpperCase();
 
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(
-          ZSpace.x5,
-          ZSpace.x2,
-          ZSpace.x5,
-          ZSpace.x6,
-        ),
-        children: [
-          if (user.email.isNotEmpty || user.name.isNotEmpty)
-            Row(
+    return ZThemePage(
+      hero: ZHero(
+        overline: 'stepOfTotal'.tr(args: ['2', '2']),
+        title: 'addPhoneTitle'.tr(),
+        subtitle: 'addPhoneBody'.tr(),
+        art: const ZHeroArt(icon: Icons.phone_iphone_rounded),
+        bottom: const _StepBar(done: 1, total: 2),
+      ),
+      children: [
+        if (user.email.isNotEmpty || user.name.isNotEmpty)
+          ZPageCard(
+            padding: const EdgeInsets.all(ZSpace.x3),
+            child: Row(
               children: [
                 CircleAvatar(
-                  radius: 24,
+                  radius: 22,
                   backgroundColor: z.brandSoft,
                   child: Text(
                     initial,
@@ -108,65 +109,76 @@ class _AddPhoneScreenState extends ConsumerState<AddPhoneScreen> {
                     ],
                   ),
                 ),
-              ],
-            ),
-          const SizedBox(height: ZSpace.x5),
-          Text('addPhoneTitle'.tr(), style: t.headlineSmall),
-          const SizedBox(height: ZSpace.x1),
-          Text(
-            'addPhoneBody'.tr(),
-            style: t.bodyLarge!.copyWith(color: z.ink2),
-          ),
-          const SizedBox(height: ZSpace.x5),
-          PhoneField(
-            controller: _phone,
-            autofocus: true,
-            error: _error,
-            helper: 'addPhoneHint'.tr(),
-            onSubmitted: (_) => _save(),
-            onChanged: (_) {
-              if (_error != null) setState(() => _error = null);
-            },
-          ),
-          const SizedBox(height: ZSpace.x4),
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: ZSpace.x3,
-              vertical: ZSpace.x1,
-            ),
-            decoration: BoxDecoration(
-              color: z.surface,
-              borderRadius: ZRadius.all(ZRadius.card),
-              boxShadow: [
-                BoxShadow(
-                  color: z.shadow,
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Column(
-              children: [
-                AuthReassurance(
-                  icon: Icons.bolt_rounded,
-                  title: 'riderCallsTitle'.tr(),
-                  body: 'riderCallsBody'.tr(),
-                ),
-                Divider(height: 1, color: z.line),
-                AuthReassurance(
-                  icon: Icons.lock_outline_rounded,
-                  title: 'neverSharedTitle'.tr(),
-                  body: 'neverSharedBody'.tr(),
-                ),
+                Icon(Icons.check_circle_rounded, color: z.ok, size: 22),
               ],
             ),
           ),
-          const SizedBox(height: ZSpace.x6),
-          BusyButton(
-            label: 'continueLabel'.tr(),
-            busy: _busy,
-            onPressed: _save,
+        ZPageCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              PhoneField(
+                controller: _phone,
+                autofocus: true,
+                error: _error,
+                helper: 'addPhoneHint'.tr(),
+                onSubmitted: (_) => _save(),
+                onChanged: (_) {
+                  if (_error != null) setState(() => _error = null);
+                },
+              ),
+              const SizedBox(height: ZSpace.x2),
+              AuthReassurance(
+                icon: Icons.bolt_rounded,
+                title: 'riderCallsTitle'.tr(),
+                body: 'riderCallsBody'.tr(),
+              ),
+              Divider(height: 1, color: z.line),
+              AuthReassurance(
+                icon: Icons.lock_outline_rounded,
+                title: 'neverSharedTitle'.tr(),
+                body: 'neverSharedBody'.tr(),
+              ),
+              const SizedBox(height: ZSpace.x4),
+              BusyButton(
+                label: 'continueLabel'.tr(),
+                busy: _busy,
+                onPressed: _save,
+              ),
+            ],
           ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Two white segments in the hero: sign-in done, number next.
+class _StepBar extends StatelessWidget {
+  const _StepBar({required this.done, required this.total});
+
+  final int done, total;
+
+  @override
+  Widget build(BuildContext context) {
+    final z = context.z;
+    return ExcludeSemantics(
+      child: Row(
+        children: [
+          for (var i = 0; i < total; i++) ...[
+            if (i > 0) const SizedBox(width: 6),
+            Expanded(
+              child: Container(
+                height: 6,
+                decoration: BoxDecoration(
+                  color: z.headerInk.withValues(
+                    alpha: i < done ? 1 : (i == done ? .6 : .25),
+                  ),
+                  borderRadius: ZRadius.all(3),
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );

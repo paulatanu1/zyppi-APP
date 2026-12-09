@@ -216,17 +216,27 @@ class _Info extends StatelessWidget {
             style: t.bodyMedium!.copyWith(color: z.danger),
           )
         else ...[
-          Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            spacing: ZSpace.x2,
-            runSpacing: ZSpace.x1,
-            children: [
-              Text(rupees(price), style: t.headlineMedium),
-              if (off != null) ...[
-                Text('mrpPrice'.tr(args: [rupees(mrp!)]), style: t.mrp),
-                ZOffBadge(off),
-              ],
-            ],
+          // One line of fixed height for every pack: a longer price or a
+          // pack without MRP / % OFF used to re-wrap this row and shift
+          // the page (picking 2 kg). It shrinks to fit instead.
+          SizedBox(
+            height: MediaQuery.textScalerOf(context)
+                .scale(t.headlineMedium!.fontSize! * 1.3),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                children: [
+                  Text(rupees(price), style: t.headlineMedium),
+                  if (off != null) ...[
+                    const SizedBox(width: ZSpace.x2),
+                    Text('mrpPrice'.tr(args: [rupees(mrp!)]), style: t.mrp),
+                    const SizedBox(width: ZSpace.x2),
+                    ZOffBadge(off),
+                  ],
+                ],
+              ),
+            ),
           ),
           const SizedBox(height: ZSpace.x1),
           Text('inclusiveOfTaxes'.tr(), style: t.bodySmall),
@@ -253,11 +263,18 @@ class _Info extends StatelessWidget {
                   ),
               ],
             ),
-            if (!o.inStock)
-              Text(
+            // Keeps its space when in stock, so switching packs never
+            // moves the page.
+            Visibility(
+              visible: !o.inStock,
+              maintainSize: true,
+              maintainAnimation: true,
+              maintainState: true,
+              child: Text(
                 'outOfStock'.tr(),
                 style: t.bodySmall!.copyWith(color: z.danger),
               ),
+            ),
           ],
         ],
         if (product.variants.length > 1) ...[

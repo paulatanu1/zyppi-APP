@@ -1,5 +1,6 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zippy/core/order/application/order_by_id_provider.dart';
@@ -25,155 +26,202 @@ class OrderPlacedScreen extends ConsumerWidget {
     final orderAsync = ref.watch(orderByIdProvider(orderId));
     final order = orderAsync.value;
 
+    final still = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
-      backgroundColor: z.bg,
-      body: SafeArea(
-        child: Column(
-          children: [
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  ZSpace.x5,
-                  ZSpace.x6,
-                  ZSpace.x5,
-                  ZSpace.x4,
-                ),
-                child: Column(
-                  children: [
-                    ZEntrance(
-                      index: 0,
-                      child: Container(
-                        width: 128,
-                        height: 128,
-                        alignment: Alignment.center,
-                        decoration: BoxDecoration(
-                          color: z.okSoft,
-                          shape: BoxShape.circle,
-                        ),
-                        child: Container(
-                          width: 88,
-                          height: 88,
-                          decoration: BoxDecoration(
-                            color: z.ok,
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.check_rounded,
-                            color: z.onBrand,
-                            size: 48,
-                          ),
-                        ),
-                      ),
+      body: AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+        ),
+        child: DecoratedBox(
+          decoration: BoxDecoration(gradient: z.heroGradient),
+          child: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(
+                      ZSpace.x5,
+                      ZSpace.x6,
+                      ZSpace.x5,
+                      ZSpace.x4,
                     ),
-                    const SizedBox(height: ZSpace.x4),
-                    ZEntrance(
-                      index: 1,
-                      child: Column(
-                        children: [
-                          Text(
-                            'orderPlaced'.tr(),
-                            textAlign: TextAlign.center,
-                            style: t.headlineMedium,
-                          ),
-                          const SizedBox(height: ZSpace.x2),
-                          Text(
-                            order?.etaMinutes == null
-                                ? 'orderPlacedDescription'.tr()
-                                : 'orderPlacedArriving'.tr(
-                                    args: ['${order!.etaMinutes}'],
+                    child: Column(
+                      children: [
+                        ZEntrance(
+                          index: 0,
+                          child: TweenAnimationBuilder<double>(
+                            tween: Tween(begin: still ? 1 : 0, end: 1),
+                            duration: still
+                                ? Duration.zero
+                                : const Duration(milliseconds: 700),
+                            curve: Curves.elasticOut,
+                            builder: (context, v, child) => Transform.scale(
+                              scale: .4 + .6 * v,
+                              child: child,
+                            ),
+                            child: Container(
+                              width: 128,
+                              height: 128,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: z.surface,
+                                shape: BoxShape.circle,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: z.headerInk.withValues(alpha: .25),
+                                    blurRadius: 0,
+                                    spreadRadius: 10,
                                   ),
-                            textAlign: TextAlign.center,
-                            style: t.bodyLarge!.copyWith(color: z.ink2),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: ZSpace.x5),
-                    ZEntrance(
-                      index: 2,
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(ZSpace.x4),
-                        decoration: BoxDecoration(
-                          color: z.blueSoft,
-                          borderRadius: ZRadius.all(ZRadius.sheet),
-                        ),
-                        child: ZLoop(
-                          kind: ZLoopKind.bob,
-                          child: Image.asset(
-                            'assets/images/Splash-3.png',
-                            height: 180,
-                            fit: BoxFit.contain,
-                            excludeFromSemantics: true,
+                                ],
+                              ),
+                              child: Container(
+                                width: 88,
+                                height: 88,
+                                decoration: BoxDecoration(
+                                  color: z.ok,
+                                  shape: BoxShape.circle,
+                                ),
+                                child: Icon(
+                                  Icons.check_rounded,
+                                  color: z.onBrand,
+                                  size: 48,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: ZSpace.x4),
-                    ZEntrance(
-                      index: 3,
-                      child: _Details(
-                        orderId: orderId,
-                        loading: orderAsync.isLoading && order == null,
-                        rows: order == null
-                            ? null
-                            : [
-                                ('orderId'.tr(), '#${shortOrderId(order.id)}'),
-                                (
-                                  order.paymentMethod == codPaymentMethod
-                                      ? 'payOnDelivery'.tr()
-                                      : 'paidVia'.tr(
-                                          args: [
-                                            paymentMethodTitle(
-                                              order.paymentMethod,
+                        const SizedBox(height: ZSpace.x4),
+                        ZEntrance(
+                          index: 1,
+                          child: Column(
+                            children: [
+                              Text(
+                                'orderPlaced'.tr(),
+                                textAlign: TextAlign.center,
+                                style: t.headlineMedium!.copyWith(
+                                  color: z.headerInk,
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                              const SizedBox(height: ZSpace.x2),
+                              Text(
+                                order?.etaMinutes == null
+                                    ? 'orderPlacedDescription'.tr()
+                                    : 'orderPlacedArriving'.tr(
+                                        args: ['${order!.etaMinutes}'],
+                                      ),
+                                textAlign: TextAlign.center,
+                                style: t.bodyLarge!.copyWith(
+                                  color: z.headerInk2,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: ZSpace.x5),
+                        ZEntrance(
+                          index: 2,
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.all(ZSpace.x4),
+                            decoration: BoxDecoration(
+                              color: z.headerInk.withValues(alpha: .12),
+                              borderRadius: ZRadius.all(ZRadius.sheet),
+                              border: Border.all(
+                                color: z.headerInk.withValues(alpha: .2),
+                              ),
+                            ),
+                            child: ZLoop(
+                              kind: ZLoopKind.bob,
+                              repeats: 4,
+                              child: Image.asset(
+                                'assets/images/Splash-3.png',
+                                height: 180,
+                                fit: BoxFit.contain,
+                                excludeFromSemantics: true,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: ZSpace.x4),
+                        ZEntrance(
+                          index: 3,
+                          child: _Details(
+                            orderId: orderId,
+                            loading: orderAsync.isLoading && order == null,
+                            rows: order == null
+                                ? null
+                                : [
+                                    (
+                                      'orderId'.tr(),
+                                      '#${shortOrderId(order.id)}',
+                                    ),
+                                    (
+                                      order.paymentMethod == codPaymentMethod
+                                          ? 'payOnDelivery'.tr()
+                                          : 'paidVia'.tr(
+                                              args: [
+                                                paymentMethodTitle(
+                                                  order.paymentMethod,
+                                                ),
+                                              ],
                                             ),
-                                          ],
-                                        ),
-                                  rupees(order.totalPaise),
-                                ),
-                                (
-                                  'deliverTo'.tr(),
-                                  order.addressLabel != null
-                                      ? addressLabelText(order.addressLabel!)
-                                      : (order.addressText ?? ''),
-                                ),
-                              ],
-                      ),
+                                      rupees(order.totalPaise),
+                                    ),
+                                    (
+                                      'deliverTo'.tr(),
+                                      order.addressLabel != null
+                                          ? addressLabelText(
+                                              order.addressLabel!,
+                                            )
+                                          : (order.addressText ?? ''),
+                                    ),
+                                  ],
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
+                  ),
                 ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                ZSpace.x5,
-                0,
-                ZSpace.x5,
-                ZSpace.x4,
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  FilledButton(
-                    style: FilledButton.styleFrom(
-                      minimumSize: const Size(0, ZSize.button),
-                    ),
-                    onPressed: () =>
-                        context.go('/orderTrackingScreen?orderId=$orderId'),
-                    child: Text('trackOrder'.tr()),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                    ZSpace.x5,
+                    0,
+                    ZSpace.x5,
+                    ZSpace.x4,
                   ),
-                  const SizedBox(height: ZSpace.x3),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      minimumSize: const Size(0, ZSize.button),
-                    ),
-                    onPressed: () => context.go('/navBar'),
-                    child: Text('continueShopping'.tr()),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      FilledButton(
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, ZSize.button),
+                          backgroundColor: z.surface,
+                          foregroundColor: z.brandText,
+                        ),
+                        onPressed: () =>
+                            context.go('/orderTrackingScreen?orderId=$orderId'),
+                        child: Text('trackOrder'.tr()),
+                      ),
+                      const SizedBox(height: ZSpace.x3),
+                      OutlinedButton(
+                        style: OutlinedButton.styleFrom(
+                          minimumSize: const Size(0, ZSize.button),
+                          foregroundColor: z.headerInk,
+                          side: BorderSide(
+                            color: z.headerInk.withValues(alpha: .5),
+                            width: 1.5,
+                          ),
+                        ),
+                        onPressed: () => context.go('/navBar'),
+                        child: Text('continueShopping'.tr()),
+                      ),
+                    ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

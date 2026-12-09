@@ -53,3 +53,16 @@ final currentAccountProvider = Provider.autoDispose<CurrentAccount?>((ref) {
   if (user == null) return null;
   return (uid: user.uid, name: user.displayName ?? '', email: user.email ?? '');
 });
+
+/// Firebase has confirmed the signed-in account's email address (Google
+/// accounts always are). Shows the "Verified" badge on Edit profile.
+final emailVerifiedProvider = Provider.autoDispose<String?>((ref) {
+  try {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null || !user.emailVerified) return null;
+    return user.email;
+  } catch (_) {
+    // Firebase not initialised (tests, mock flavor): no badge.
+    return null;
+  }
+});

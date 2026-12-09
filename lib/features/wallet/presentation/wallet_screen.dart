@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/common_widgets/section_card.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_commerce.dart';
@@ -19,18 +20,15 @@ class WalletScreen extends ConsumerWidget {
     final balance = ref.watch(walletBalanceProvider);
     final history = ref.watch(walletHistoryProvider);
 
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(title: Text('walletTitle'.tr())),
+    return ZHeroScaffold(
+      title: 'walletTitle'.tr(),
+      icon: Icons.account_balance_wallet_outlined,
       body: ListView(
         padding: const EdgeInsets.all(ZSpace.screen),
         children: [
           Container(
             padding: const EdgeInsets.all(ZSpace.x5),
-            decoration: BoxDecoration(
-              color: z.brand,
-              borderRadius: ZRadius.all(ZRadius.card),
-            ),
+            decoration: z.card(),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -38,12 +36,12 @@ class WalletScreen extends ConsumerWidget {
                   children: [
                     Icon(
                       Icons.account_balance_wallet_outlined,
-                      color: z.onBrand,
+                      color: z.brandText,
                     ),
                     const SizedBox(width: ZSpace.x2),
                     Text(
                       'walletBalance'.tr(),
-                      style: text.labelLarge?.copyWith(color: z.onBrand),
+                      style: text.labelLarge?.copyWith(color: z.ink2),
                     ),
                   ],
                 ),
@@ -51,18 +49,24 @@ class WalletScreen extends ConsumerWidget {
                 balance.when(
                   data: (paise) => Text(
                     rupees(paise),
-                    style: text.headlineMedium?.copyWith(color: z.onBrand),
+                    style: text.headlineMedium?.copyWith(
+                      color: z.brandText,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   loading: () => const ZSkeleton(width: 120, height: 32),
                   error: (_, _) => Text(
                     '—',
-                    style: text.headlineMedium?.copyWith(color: z.onBrand),
+                    style: text.headlineMedium?.copyWith(
+                      color: z.brandText,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                 ),
                 const SizedBox(height: ZSpace.x2),
                 Text(
                   'walletExplainer'.tr(),
-                  style: text.bodySmall?.copyWith(color: z.onBrand),
+                  style: text.bodySmall?.copyWith(color: z.ink2),
                 ),
               ],
             ),

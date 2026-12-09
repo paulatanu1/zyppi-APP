@@ -32,6 +32,7 @@ import 'package:zippy/features/checkout/presentation/checkout_screen.dart';
 import 'package:zippy/features/explore/presentation/explore_screen.dart';
 import 'package:zippy/features/favourite/presentation/favourite_screen.dart';
 import 'package:zippy/features/filter/presentation/filter_screen.dart';
+import 'package:zippy/features/home_screen/presentation/price_store_screen.dart';
 import 'package:zippy/features/home_screen/presentation/home_screen.dart';
 import 'package:zippy/features/intro/presentation/slider/slider.dart';
 import 'package:zippy/features/splash/presentation/zyppi_splash_screen.dart';
@@ -187,6 +188,16 @@ class Routes {
           builder: withHomeFallback(
             (context, state) => FilterScreen(
               categoryId: state.uri.queryParameters['categoryId'] ?? '',
+            ),
+          ),
+        ),
+        GoRoute(
+          path: '/priceStore',
+          name: 'PriceStore',
+          builder: withHomeFallback(
+            (context, state) => PriceStoreScreen(
+              maxPaise:
+                  int.tryParse(state.uri.queryParameters['max'] ?? '') ?? 9900,
             ),
           ),
         ),

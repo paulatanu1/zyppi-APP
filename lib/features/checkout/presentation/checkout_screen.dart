@@ -2,6 +2,7 @@ import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/cart/application/cart_provider.dart';
 import 'package:zippy/core/common_widgets/price_tag.dart';
 import 'package:zippy/core/data/profile_repository_impl.dart';
@@ -80,29 +81,21 @@ class CheckoutScreen extends ConsumerWidget {
     // outcome (the payment itself is safe — see PendingPaymentStore).
     return PopScope(
       canPop: !state.placingOrder,
-      child: Scaffold(
-        backgroundColor: z.bg,
-        appBar: AppBar(
-          title: Text('checkout'.tr()),
-          actions: [
-            Padding(
-              padding: const EdgeInsets.only(right: ZSpace.screen),
-              child: Row(
-                children: [
-                  Icon(Icons.lock_outline_rounded, size: 18, color: z.ok),
-                  const SizedBox(width: ZSpace.x1),
-                  Text(
-                    'secure'.tr(),
-                    style: text.labelMedium?.copyWith(color: z.ok),
-                  ),
-                ],
-              ),
-            ),
-          ],
+      child: ZHeroScaffold(
+        title: 'checkout'.tr(),
+        icon: Icons.verified_user_outlined,
+        trailing: ZHeroPill(
+          icon: Icons.lock_outline_rounded,
+          label: 'secure'.tr(),
         ),
         body: Column(
           children: [
-            const CheckoutSteps(),
+            Container(
+              margin: const EdgeInsets.symmetric(horizontal: ZSpace.screen),
+              decoration: z.card(),
+              clipBehavior: Clip.antiAlias,
+              child: const CheckoutSteps(),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.all(ZSpace.screen),

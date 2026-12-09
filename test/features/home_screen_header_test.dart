@@ -66,7 +66,8 @@ void main() {
     await tester.pump();
 
     expect(find.text('A'), findsOneWidget);
-    expect(find.text('zyppiExpress'), findsOneWidget);
+    // A named account is greeted by the hour (keys show untranslated).
+    expect(find.textContaining('GREET'), findsOneWidget);
     expect(find.text('etaHeadline'), findsOneWidget);
     // Search moved to HomeScreen's pinned header.
     expect(find.text('homeSearchHint'), findsNothing);
@@ -82,5 +83,27 @@ void main() {
 
     expect(find.text('G'), findsNothing);
     expect(find.byIcon(Icons.person_outline_rounded), findsOneWidget);
+  });
+
+  group('homeGreeting', () {
+    test('guests and nameless accounts see ZYPPI EXPRESS', () {
+      final at = DateTime(2026, 12, 6, 9);
+      expect(homeGreeting(null, at), 'zyppiExpress');
+      expect(
+        homeGreeting(Profile(id: 'g', fullName: 'Guest', isGuest: true), at),
+        'zyppiExpress',
+      );
+      expect(
+        homeGreeting(Profile(id: 'u', fullName: '  '), at),
+        'zyppiExpress',
+      );
+    });
+
+    test('picks morning, afternoon or evening by the hour', () {
+      final p = Profile(id: 'u', fullName: 'atanu paul');
+      expect(homeGreeting(p, DateTime(2026, 12, 6, 8)), 'GREETMORNING');
+      expect(homeGreeting(p, DateTime(2026, 12, 6, 13)), 'GREETAFTERNOON');
+      expect(homeGreeting(p, DateTime(2026, 12, 6, 19)), 'GREETEVENING');
+    });
   });
 }

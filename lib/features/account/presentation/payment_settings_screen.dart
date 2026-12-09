@@ -7,6 +7,7 @@ import 'package:zippy/core/domain/profile.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/utils/snack_bar.dart';
 import 'package:zippy/core/payments/presentation/payment_options.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/features/account/widgets/settings_scaffold.dart';
 
 /// Account → Payment settings: the method checkout starts with. Cards are
@@ -17,29 +18,29 @@ class PaymentSettingsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileProvider);
-    final text = Theme.of(context).textTheme;
 
     return SettingsScaffold(
       title: 'paymentSettings'.tr(),
+      subtitle: 'cardsNotStored'.tr(),
+      icon: Icons.lock_outline_rounded,
       async: profileAsync,
       onRetry: () => ref.invalidate(profileProvider),
       builder: (profile) => ListView(
         padding: const EdgeInsets.all(ZSpace.screen),
         children: [
-          Text('preferredPaymentHint'.tr(), style: text.bodyMedium),
-          const SizedBox(height: ZSpace.x4),
-          PaymentOptions(
-            selected:
-                ref
-                    .watch(enabledPaymentMethodsProvider)
-                    .contains(profile.preferredPaymentMethod)
-                ? profile.preferredPaymentMethod!
-                : ref.watch(enabledPaymentMethodsProvider).first,
-            onSelect: (method) =>
-                _save(ref, profile.copyWith(preferredPaymentMethod: method)),
+          ZPageCard(
+            title: 'preferredPaymentHint'.tr(),
+            child: PaymentOptions(
+              selected:
+                  ref
+                      .watch(enabledPaymentMethodsProvider)
+                      .contains(profile.preferredPaymentMethod)
+                  ? profile.preferredPaymentMethod!
+                  : ref.watch(enabledPaymentMethodsProvider).first,
+              onSelect: (method) =>
+                  _save(ref, profile.copyWith(preferredPaymentMethod: method)),
+            ),
           ),
-          const SizedBox(height: ZSpace.x4),
-          Text('cardsNotStored'.tr(), style: text.bodySmall),
         ],
       ),
     );

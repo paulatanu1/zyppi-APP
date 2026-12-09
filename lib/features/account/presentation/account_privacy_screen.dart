@@ -1,6 +1,7 @@
 import 'package:easy_localization/easy_localization.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:zippy/core/widgets/z_hero.dart';
 import 'package:zippy/core/account/account_repository.dart';
 import 'package:go_router/go_router.dart';
 import 'package:zippy/core/legal/domain/legal_doc.dart';
@@ -30,9 +31,10 @@ class AccountPrivacyScreen extends ConsumerWidget {
       ),
     );
 
-    return Scaffold(
-      backgroundColor: z.bg,
-      appBar: AppBar(title: Text('accountPrivacy'.tr())),
+    return ZHeroScaffold(
+      title: 'accountPrivacy'.tr(),
+      icon: Icons.shield_outlined,
+      subtitle: 'accountPrivacySubtitle'.tr(),
       body: ListView(
         padding: const EdgeInsets.all(ZSpace.screen),
         children: [

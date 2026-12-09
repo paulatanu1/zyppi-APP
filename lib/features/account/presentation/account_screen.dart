@@ -6,7 +6,6 @@ import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/constants/constants.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-import 'package:zippy/core/common_widgets/nav_bar/provider/nav_bar_provider.dart';
 import 'package:zippy/core/data/provider/profile_provider.dart';
 import 'package:zippy/core/data/provider/shared_preference_provider.dart';
 import 'package:zippy/core/theme/theme_mode_provider.dart';
@@ -217,9 +216,8 @@ class AccountScreen extends ConsumerWidget {
                                     background: z.blueSoft,
                                     foreground: z.blue,
                                     label: 'favourite'.tr(),
-                                    onTap: () => ref
-                                        .read(navBarProvider.notifier)
-                                        .updateIndex(3),
+                                    onTap: () =>
+                                        context.pushNamed('FavouriteScreen'),
                                   ),
                                 ),
                                 Expanded(

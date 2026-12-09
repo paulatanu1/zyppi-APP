@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:zippy/core/common_widgets/nav_bar/provider/nav_bar_provider.dart';
 import 'package:zippy/core/data/provider/profile_provider.dart';
+import 'package:zippy/core/domain/profile.dart';
 import 'package:zippy/core/shared_providers/location/provider/get_current_location_provider.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/utils/address_label.dart';
@@ -10,11 +11,26 @@ import 'package:zippy/core/widgets/z_chrome.dart';
 import 'package:zippy/core/widgets/z_motion.dart';
 import 'package:zippy/features/home_screen/widgets/address_sheet.dart';
 
-/// docs/screens/light/05-home.png's magenta header: "ZYPPI EXPRESS",
+/// The Home header band: "GOOD EVENING, ATANU" (or "ZYPPI EXPRESS"),
 /// ⚡ ETA, address row (opens the address sheet) and avatar (Account tab).
 /// The search bar lives in HomeScreen's pinned header just below, so it
 /// stays reachable while scrolling. HomeScreen paints the status-bar strip
 /// above it in the same colour.
+/// "GOOD EVENING, ATANU" by the hour; "ZYPPI EXPRESS" for guests and
+/// accounts without a name.
+String homeGreeting(Profile? profile, DateTime now) {
+  final name = profile == null || profile.isGuest
+      ? ''
+      : (profile.fullName ?? '').trim().split(RegExp(r'\s+')).first;
+  if (name.isEmpty) return 'zyppiExpress'.tr();
+  final key = now.hour < 12
+      ? 'greetMorning'
+      : now.hour < 17
+      ? 'greetAfternoon'
+      : 'greetEvening';
+  return key.tr(args: [name]).toUpperCase();
+}
+
 class HomeScreenHeader extends ConsumerWidget {
   const HomeScreenHeader({super.key});
 
@@ -45,10 +61,16 @@ class HomeScreenHeader extends ConsumerWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'zyppiExpress'.tr(),
+                        homeGreeting(
+                          ref.watch(profileProvider).value,
+                          DateTime.now(),
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: t.labelSmall!.copyWith(
                           color: z.headerInk2,
                           letterSpacing: 1.1,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                       const SizedBox(height: ZSpace.x1),

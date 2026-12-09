@@ -103,10 +103,23 @@ class _RailItem extends StatelessWidget {
         child: Stack(
           alignment: Alignment.topCenter,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(
+            // Selected: a lilac fill behind the whole item. Nothing about
+            // the label changes, so it can't re-wrap (the old bolder
+            // selected label pushed "Daily veggies" onto two lines).
+            AnimatedContainer(
+              duration: motion,
+              curve: ZMotion.emphasized,
+              margin: const EdgeInsets.symmetric(
                 horizontal: ZSpace.x1,
-                vertical: ZSpace.x2 + 2,
+                vertical: 2,
+              ),
+              padding: const EdgeInsets.symmetric(
+                horizontal: 2,
+                vertical: ZSpace.x2,
+              ),
+              decoration: BoxDecoration(
+                color: selected ? z.brandSoft : Colors.transparent,
+                borderRadius: ZRadius.all(14),
               ),
               child: Column(
                 children: [
@@ -116,8 +129,15 @@ class _RailItem extends StatelessWidget {
                     width: SubcategoryRail._tile,
                     height: SubcategoryRail._tile,
                     decoration: BoxDecoration(
-                      color: selected ? z.brandSoft : z.surface2,
+                      color: z.surface2,
                       borderRadius: ZRadius.all(ZRadius.tile),
+                      // A ring drawn outside the tile: no layout change.
+                      boxShadow: [
+                        BoxShadow(
+                          color: selected ? z.brand : Colors.transparent,
+                          spreadRadius: 2,
+                        ),
+                      ],
                     ),
                     child: AnimatedScale(
                       duration: motion,
@@ -131,15 +151,20 @@ class _RailItem extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: ZSpace.x1 + 1),
-                  Text(
-                    label,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: t.labelSmall!.copyWith(
-                      color: selected ? z.ink : z.ink2,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w700,
-                      height: 1.2,
+                  // Always room for two lines, so items never change height.
+                  SizedBox(
+                    height: MediaQuery.textScalerOf(context)
+                        .scale(t.labelSmall!.fontSize! * 1.2 * 2),
+                    child: Text(
+                      label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: t.labelSmall!.copyWith(
+                        color: selected ? z.brandText : z.ink2,
+                        fontWeight: FontWeight.w700,
+                        height: 1.2,
+                      ),
                     ),
                   ),
                 ],

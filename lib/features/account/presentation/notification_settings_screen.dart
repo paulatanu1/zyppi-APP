@@ -77,6 +77,8 @@ class _NotificationSettingsScreenState
 
     return SettingsScaffold(
       title: 'notificationPref'.tr(),
+      subtitle: 'notificationPrefSubtitle'.tr(),
+      icon: Icons.notifications_active_outlined,
       async: profileAsync,
       onRetry: () => ref.invalidate(profileProvider),
       builder: (profile) => ListView(
@@ -88,6 +90,7 @@ class _NotificationSettingsScreenState
               decoration: BoxDecoration(
                 color: z.warnSoft,
                 borderRadius: ZRadius.all(ZRadius.card),
+                boxShadow: z.cardShadow,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

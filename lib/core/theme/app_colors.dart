@@ -11,14 +11,14 @@ class AppColors {
   static Color fromHex(String argbHex) => Color(int.parse(argbHex, radix: 16));
 
   // Brand
-  static const Color primary = Color(0xFFD4127B);
-  static const Color primaryDark = Color(0xFFB00E66);
-  static const Color primaryText = Color(0xFFC0106F);
-  static const Color primaryTint = Color(0xFFFDE8F3);
-  static const Color primarySurface = Color(0xFFFBD3E8);
-  static const Color header = Color(0xFFD4127B);
-  static const Color headerAlt = Color(0xFFB00E66);
-  static const Color onPrimaryMuted = Color(0xFFFFD6EB);
+  static const Color primary = Color(0xFF673AB7);
+  static const Color primaryDark = Color(0xFF5B33A8);
+  static const Color primaryText = Color(0xFF5E35B1);
+  static const Color primaryTint = Color(0xFFEDE7F6);
+  static const Color primarySurface = Color(0xFFDCCFF1);
+  static const Color header = Color(0xFF673AB7);
+  static const Color headerAlt = Color(0xFF5B33A8);
+  static const Color onPrimaryMuted = Color(0xFFE6DCF7);
 
   // Blue (links, info)
   static const Color brandBlue = Color(0xFF2443D6);
