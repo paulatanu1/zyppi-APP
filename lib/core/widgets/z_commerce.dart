@@ -145,11 +145,16 @@ class ZAddStepper extends StatelessWidget {
     this.minWidth = 84,
     this.canAdd = true,
     this.dense = false,
+    this.fill = false,
   });
 
   final int quantity;
   final VoidCallback onAdd, onRemove;
   final double height, minWidth;
+
+  /// ADD is as wide as the stepper ([minWidth]) too: for a full-width
+  /// control under the price on narrow cards.
+  final bool fill;
 
   /// False at a cart limit: "+" is dimmed. Tapping it still calls [onAdd],
   /// which says why nothing was added.
@@ -190,7 +195,9 @@ class ZAddStepper extends StatelessWidget {
               onTap: _add,
               child: Container(
                 height: height,
-                constraints: BoxConstraints(minWidth: dense ? 60 : 70),
+                constraints: BoxConstraints(
+                  minWidth: fill ? minWidth : (dense ? 60 : 70),
+                ),
                 alignment: Alignment.center,
                 padding: EdgeInsets.symmetric(
                   horizontal: dense ? ZSpace.x2 : 12,

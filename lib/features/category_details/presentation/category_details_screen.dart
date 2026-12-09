@@ -91,34 +91,44 @@ class CategoryDetailsScreen extends ConsumerWidget {
           ref.read(catalogRepositoryProvider).invalidate();
           return notifier.retry();
         },
-        child: GridView.builder(
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          // Room at the end for the floating cart bar.
-          padding: EdgeInsets.fromLTRB(
-            gutter,
-            ZSpace.x2,
-            gutter,
-            ZSize.cartBar + ZSpace.x6,
-          ),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: 2,
-            crossAxisSpacing: ZSpace.x3,
-            mainAxisSpacing: ZSpace.x3,
-            // Cards share one height that grows with text size.
-            mainAxisExtent: ZProductCard.height(context),
-          ),
-          itemCount: state.loading ? 6 : products.length,
-          itemBuilder: (context, index) => state.loading
-              ? const ZProductCardSkeleton()
-              // Fades in once per visit (and per filter result), not again
-              // as cards scroll back into view.
-              : ZEntrance(
-                  index: index,
-                  once: (screenId, filter, products[index].id),
-                  child: CatalogProductCard(product: products[index]),
-                ),
+        // Beside the rail the cards get narrow: stack price over ADD.
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final cardWidth = (box.maxWidth - 2 * gutter - ZSpace.x3) / 2;
+            final stacked = cardWidth < ZProductCard.stackBelowWidth;
+            return GridView.builder(
+              physics: const AlwaysScrollableScrollPhysics(
+                parent: BouncingScrollPhysics(),
+              ),
+              // Room at the end for the floating cart bar.
+              padding: EdgeInsets.fromLTRB(
+                gutter,
+                ZSpace.x2,
+                gutter,
+                ZSize.cartBar + ZSpace.x6,
+              ),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                crossAxisSpacing: ZSpace.x3,
+                mainAxisSpacing: ZSpace.x3,
+                // Cards share one height that grows with text size.
+                mainAxisExtent: ZProductCard.height(context, stacked: stacked),
+              ),
+              itemCount: state.loading ? 6 : products.length,
+              itemBuilder: (context, index) => state.loading
+                  ? const ZProductCardSkeleton()
+                  // Fades in once per visit (and per filter result), not again
+                  // as cards scroll back into view.
+                  : ZEntrance(
+                      index: index,
+                      once: (screenId, filter, products[index].id),
+                      child: CatalogProductCard(
+                        product: products[index],
+                        stacked: stacked,
+                      ),
+                    ),
+            );
+          },
         ),
       );
     }

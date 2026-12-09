@@ -33,7 +33,16 @@ class ZProductCard extends StatelessWidget {
     this.heroTag,
     this.soldOut = false,
     this.canAdd = true,
+    this.stacked = false,
   });
+
+  /// Narrow cards (the category grid beside its rail): the price gets its
+  /// own line and ADD / the stepper spans the card under it, so the two
+  /// never crowd each other. Size grids with `height(context, stacked:)`.
+  final bool stacked;
+
+  /// Cards narrower than this should be [stacked].
+  static const double stackBelowWidth = 160;
 
   /// No stock where the customer shops: the photo dims and "Out of stock"
   /// replaces ADD (a stepper still shows if some is already in the cart,
@@ -104,6 +113,14 @@ class ZProductCard extends StatelessWidget {
     return h;
   }
 
+  /// Stacked: one price line (price and MRP side by side), a gap, then
+  /// the full-width ADD button.
+  static double _stackedPriceBlockHeight(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final s = MediaQuery.textScalerOf(context);
+    return _lineHeight(t.price, s, sample: '₹9') + 6 + ZSize.addButton;
+  }
+
   /// Height of the price + ADD row: two text lines (price and struck MRP)
   /// or the ADD button, whichever is taller.
   static double _priceBlockHeight(BuildContext context) {
@@ -116,7 +133,7 @@ class ZProductCard extends StatelessWidget {
   }
 
   /// The card's height at the current text scale.
-  static double height(BuildContext context) {
+  static double height(BuildContext context, {bool stacked = false}) {
     final t = Theme.of(context).textTheme;
     final s = MediaQuery.textScalerOf(context);
     final etaText = _lineHeight(ZEtaBadge.textStyle(context), s);
@@ -133,7 +150,9 @@ class ZProductCard extends StatelessWidget {
         2 +
         _lineHeight(t.bodySmall!, s) +
         6 +
-        _priceBlockHeight(context) +
+        (stacked
+            ? _stackedPriceBlockHeight(context)
+            : _priceBlockHeight(context)) +
         10; // bottom padding
   }
 
@@ -236,43 +255,92 @@ class ZProductCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            SizedBox(
-              height: _priceBlockHeight(context),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: price == null
-                        ? Text(
-                            'productUnavailable'.tr(),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: t.bodySmall,
-                          )
-                        // Shrinks rather than wraps at large text sizes.
-                        : FittedBox(
-                            fit: BoxFit.scaleDown,
-                            alignment: Alignment.bottomLeft,
-                            child: ZPrice(price: price!, mrp: mrp),
-                          ),
-                  ),
-                  const SizedBox(width: ZSpace.x1),
-                  if (price != null && soldOut && quantity == 0)
-                    const ZSoldOutTag()
-                  else if (price != null && onAdd != null && onRemove != null)
-                    ZAddStepper(
-                      quantity: quantity,
-                      onAdd: onAdd!,
-                      onRemove: onRemove!,
-                      minWidth: 64,
-                      canAdd: canAdd,
-                      dense: true,
+            if (stacked)
+              _stackedPriceBlock(context)
+            else
+              SizedBox(
+                height: _priceBlockHeight(context),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: price == null
+                          ? Text(
+                              'productUnavailable'.tr(),
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.bodySmall,
+                            )
+                          // Shrinks rather than wraps at large text sizes.
+                          : FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.bottomLeft,
+                              child: ZPrice(price: price!, mrp: mrp),
+                            ),
                     ),
-                ],
+                    const SizedBox(width: ZSpace.x1),
+                    if (price != null && soldOut && quantity == 0)
+                      const ZSoldOutTag()
+                    else if (price != null && onAdd != null && onRemove != null)
+                      ZAddStepper(
+                        quantity: quantity,
+                        onAdd: onAdd!,
+                        onRemove: onRemove!,
+                        minWidth: 64,
+                        canAdd: canAdd,
+                        dense: true,
+                      ),
+                  ],
+                ),
               ),
-            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+extension on ZProductCard {
+  /// Price (and MRP) on one line, then ADD / the stepper across the card.
+  Widget _stackedPriceBlock(BuildContext context) {
+    final t = Theme.of(context).textTheme;
+    final price = this.price;
+    return SizedBox(
+      height: ZProductCard._stackedPriceBlockHeight(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: price == null
+                ? Text(
+                    'productUnavailable'.tr(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.bodySmall,
+                  )
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: ZPrice(price: price, mrp: mrp, horizontal: true),
+                  ),
+          ),
+          const SizedBox(height: 6),
+          if (price != null && soldOut && quantity == 0)
+            const ZSoldOutTag()
+          else if (price != null && onAdd != null && onRemove != null)
+            LayoutBuilder(
+              builder: (context, box) => ZAddStepper(
+                quantity: quantity,
+                onAdd: onAdd!,
+                onRemove: onRemove!,
+                minWidth: box.maxWidth,
+                canAdd: canAdd,
+                fill: true,
+              ),
+            )
+          else
+            const SizedBox(height: ZSize.addButton),
+        ],
       ),
     );
   }
