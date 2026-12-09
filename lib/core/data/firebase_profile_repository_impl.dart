@@ -38,7 +38,6 @@ class FirebaseProfileRepository implements ProfileRepository {
       notifyOrderUpdates: data['notifyOrderUpdates'] as bool? ?? true,
       notifyOffers: data['notifyOffers'] as bool? ?? false,
       notifyBackInStock: data['notifyBackInStock'] as bool? ?? true,
-      isGuest: user.isAnonymous,
     );
   }
 

@@ -74,11 +74,8 @@ void main() {
     expect(find.byIcon(Icons.mic_none_rounded), findsNothing);
   });
 
-  testWidgets('guests get the person icon, not an initial', (tester) async {
-    await pumpHeader(
-      tester,
-      Profile(id: 'g1', fullName: 'Guest', isGuest: true),
-    );
+  testWidgets('a nameless account gets the person icon', (tester) async {
+    await pumpHeader(tester, Profile(id: 'g1', fullName: ' '));
     await tester.pump();
 
     expect(find.text('G'), findsNothing);
@@ -86,13 +83,9 @@ void main() {
   });
 
   group('homeGreeting', () {
-    test('guests and nameless accounts see ZYPPI EXPRESS', () {
+    test('nameless accounts see ZYPPI EXPRESS', () {
       final at = DateTime(2026, 12, 6, 9);
       expect(homeGreeting(null, at), 'zyppiExpress');
-      expect(
-        homeGreeting(Profile(id: 'g', fullName: 'Guest', isGuest: true), at),
-        'zyppiExpress',
-      );
       expect(
         homeGreeting(Profile(id: 'u', fullName: '  '), at),
         'zyppiExpress',

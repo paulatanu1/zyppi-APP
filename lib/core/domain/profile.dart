@@ -24,9 +24,6 @@ abstract class Profile with _$Profile {
 
     /// "Notify me" alerts when an item is back in stock (default on).
     @Default(true) bool notifyBackInStock,
-
-    /// Signed in anonymously ("Continue as guest").
-    @Default(false) bool isGuest,
   }) = _Profile;
 
   factory Profile.fromJson(Map<String, dynamic> json) =>

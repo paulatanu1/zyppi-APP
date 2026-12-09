@@ -15,7 +15,7 @@ abstract class FeatureFlags with _$FeatureFlags {
     /// The support bot (off: chats go straight to the team).
     @Default(true) bool supportBot,
 
-    /// Phone OTP sign-in (off: Google and guest only).
+    /// Phone OTP sign-in (unused: the app signs in with Google or email).
     @Default(true) bool phoneOtp,
     @Default(true) bool upi,
     @Default(true) bool card,

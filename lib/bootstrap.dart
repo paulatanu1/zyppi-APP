@@ -156,6 +156,8 @@ bool _isLoggedIn(ProviderContainer container) {
 /// user at startup, or Firebase signs the user out later (account deleted
 /// or disabled, token revoked), log out locally so the router returns to
 /// the login screen instead of leaving every user-scoped request failing.
+/// Guest mode is gone (2026-12): a leftover anonymous session from an
+/// older build is logged out the same way, so that person signs in.
 void _watchAuthSession(ProviderContainer container) {
   // The mock flavor's integration test signs in with a fake local token
   // and no Firebase user; there's no backend session to keep in step.
@@ -169,7 +171,17 @@ void _watchAuthSession(ProviderContainer container) {
   // sign-ins and sign-outs.
   FirebaseAuth.instance.authStateChanges().listen(
     (user) {
-      if (user == null && _isLoggedIn(container)) logOut();
+      if (user == null && _isLoggedIn(container)) {
+        logOut();
+      } else if (user != null && user.isAnonymous) {
+        // logOut() signs Firebase out too; without a local session the
+        // router is already on the login flow.
+        if (_isLoggedIn(container)) {
+          logOut();
+        } else {
+          unawaited(FirebaseAuth.instance.signOut());
+        }
+      }
     },
     onError: (_) {
       if (_isLoggedIn(container)) logOut();

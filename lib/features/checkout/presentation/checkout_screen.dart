@@ -19,23 +19,16 @@ import 'package:zippy/core/payments/presentation/payment_options.dart';
 import 'package:zippy/features/checkout/widgets/wallet_pay_card.dart';
 import 'package:zippy/features/wallet/data/wallet_repository.dart';
 
-/// Orders need a real account with a number the rider can call (the
-/// server refuses guests and accounts without one). Ask for whichever is
-/// missing first, then pay; backing out of either step cancels.
+/// Orders need a number the rider can call (the server refuses accounts
+/// without one). Ask for it first if it's missing, then pay; backing out
+/// cancels.
 Future<void> _payWithAccount(
   BuildContext context,
   WidgetRef ref,
   Future<void> Function() pay,
 ) async {
-  final profiles = ref.read(profileRepositoryProvider);
-  var profile = await profiles.fetchProfile();
+  final profile = await ref.read(profileRepositoryProvider).fetchProfile();
   if (!context.mounted) return;
-  if (profile.isGuest) {
-    await context.push('/guestUpgradeScreen');
-    if (!context.mounted) return;
-    profile = await profiles.fetchProfile();
-    if (profile.isGuest || !context.mounted) return;
-  }
   if ((profile.phone ?? '').isEmpty) {
     final added = await context.push<bool>('/addPhone');
     if (added != true || !context.mounted) return;

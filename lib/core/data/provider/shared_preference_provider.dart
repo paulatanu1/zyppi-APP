@@ -81,8 +81,8 @@ class SharedPreferenceProvider extends StateNotifier<SharedPreferenceState> {
         await ref.read(pushTokenRepositoryProvider).clearToken();
       } catch (_) {}
 
-      // Ends the Firebase session too, so a guest (anonymous) session
-      // doesn't linger. Local logout must still succeed if this fails.
+      // Ends the Firebase session too. Local logout must still succeed if
+      // this fails.
       try {
         await FirebaseAuth.instance.signOut();
       } catch (error) {

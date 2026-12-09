@@ -24,13 +24,10 @@ class AccountScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profileAsync = ref.watch(profileProvider);
     final profile = profileAsync.value;
-    final isGuest = profile?.isGuest ?? false;
     final unreadNotifications = ref.watch(unreadNotificationsProvider);
     final walletBalance = ref.watch(walletBalanceProvider).value ?? 0;
     final name = profile?.fullName?.trim();
-    final displayName = isGuest
-        ? 'guestUser'.tr()
-        : (name == null || name.isEmpty)
+    final displayName = (name == null || name.isEmpty)
         ? 'zyppiUser'.tr()
         : name;
     final phone = profile?.phone ?? '';
@@ -76,14 +73,12 @@ class AccountScreen extends ConsumerWidget {
                             Expanded(
                               child: GestureDetector(
                                 behavior: HitTestBehavior.opaque,
-                                // The whole identity block opens Edit Profile
-                                // (Save account for guests), not just the pill.
-                                onTap: !isGuest && profile == null
+                                // The whole identity block opens Edit
+                                // Profile, not just the pill.
+                                onTap: profile == null
                                     ? null
                                     : () => context.pushNamed(
-                                        isGuest
-                                            ? 'GuestUpgradeScreen'
-                                            : 'EditProfileScreen',
+                                        'EditProfileScreen',
                                       ),
                                 child: Row(
                                   children: [
@@ -137,13 +132,6 @@ class AccountScreen extends ConsumerWidget {
                                                 ),
                                               ),
                                             )
-                                          else if (isGuest)
-                                            Text(
-                                              'guestHint'.tr(),
-                                              style: t.bodySmall!.copyWith(
-                                                color: z.headerInk2,
-                                              ),
-                                            )
                                           else if (phone.isNotEmpty)
                                             Text(
                                               phone,
@@ -162,15 +150,7 @@ class AccountScreen extends ConsumerWidget {
                             ),
                             const SizedBox(width: ZSpace.x2),
                             // Flexible: a long label can't push the name out.
-                            if (isGuest)
-                              Flexible(
-                                child: _HeaderPill(
-                                  label: 'saveAccount'.tr(),
-                                  onTap: () =>
-                                      context.pushNamed('GuestUpgradeScreen'),
-                                ),
-                              )
-                            else if (profile != null)
+                            if (profile != null)
                               Flexible(
                                 child: _HeaderPill(
                                   icon: Icons.edit_outlined,
@@ -237,14 +217,12 @@ class AccountScreen extends ConsumerWidget {
                           const SizedBox(height: ZSpace.x3),
                           _Group(
                             items: [
-                              if (!isGuest)
-                                _GroupItem(
-                                  icon: Icons.account_balance_wallet_outlined,
-                                  label: 'walletTitle'.tr(),
-                                  trailingText: rupees(walletBalance),
-                                  onTap: () =>
-                                      context.pushNamed('WalletScreen'),
-                                ),
+                              _GroupItem(
+                                icon: Icons.account_balance_wallet_outlined,
+                                label: 'walletTitle'.tr(),
+                                trailingText: rupees(walletBalance),
+                                onTap: () => context.pushNamed('WalletScreen'),
+                              ),
                               _GroupItem(
                                 icon: Icons.notifications_active_outlined,
                                 label: 'notifications'.tr(),
@@ -301,8 +279,7 @@ class AccountScreen extends ConsumerWidget {
                                 icon: Icons.logout_rounded,
                                 label: 'logOut'.tr(),
                                 danger: true,
-                                onTap: () =>
-                                    _confirmLogOut(context, ref, isGuest),
+                                onTap: () => _confirmLogOut(context, ref),
                               ),
                             ],
                           ),
@@ -327,22 +304,13 @@ class AccountScreen extends ConsumerWidget {
   }
 }
 
-/// Logging out of a guest account loses its orders and addresses for
-/// good (there's no credential to sign back in with), so say so.
-Future<void> _confirmLogOut(
-  BuildContext context,
-  WidgetRef ref,
-  bool isGuest,
-) async {
+/// Asks before logging out.
+Future<void> _confirmLogOut(BuildContext context, WidgetRef ref) async {
   final confirmed = await showDialog<bool>(
     context: context,
     builder: (dialogContext) => AlertDialog(
-      title: Text(
-        isGuest ? 'guestLogOutTitle'.tr() : 'logOutConfirmTitle'.tr(),
-      ),
-      content: Text(
-        isGuest ? 'guestLogOutBody'.tr() : 'logOutConfirmBody'.tr(),
-      ),
+      title: Text('logOutConfirmTitle'.tr()),
+      content: Text('logOutConfirmBody'.tr()),
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, false),
@@ -350,7 +318,7 @@ Future<void> _confirmLogOut(
         ),
         TextButton(
           onPressed: () => Navigator.pop(dialogContext, true),
-          child: Text(isGuest ? 'continueLabel'.tr() : 'logOut'.tr()),
+          child: Text('logOut'.tr()),
         ),
       ],
     ),
