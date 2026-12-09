@@ -592,8 +592,6 @@
   "checkSpamHint": "एक मिनट में न आए तो स्पैम फ़ोल्डर देखें।",
   "backToLogin": "लॉग इन पर वापस जाएँ",
   "resendLink": "लिंक फिर से भेजें",
-  "signedUpWithMobile": "मोबाइल नंबर से साइन अप किया था?",
-  "useOtp": "OTP इस्तेमाल करें",
   "stepOfTotal": "चरण {} / {}",
   "guestKeepsOrders": "किसी भी फ़ोन पर ऑर्डर हिस्ट्री",
   "guestKeepsAddresses": "सेव किए पते",

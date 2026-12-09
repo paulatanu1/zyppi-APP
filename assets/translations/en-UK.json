@@ -592,8 +592,6 @@
   "checkSpamHint": "Not there in a minute? Check your spam folder.",
   "backToLogin": "Back to log in",
   "resendLink": "Send the link again",
-  "signedUpWithMobile": "Signed up with a mobile number?",
-  "useOtp": "Use OTP",
   "stepOfTotal": "Step {} of {}",
   "guestKeepsOrders": "Order history on any phone",
   "guestKeepsAddresses": "Saved addresses",

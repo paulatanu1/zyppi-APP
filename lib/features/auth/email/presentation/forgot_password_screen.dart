@@ -161,26 +161,6 @@ class _ForgotPasswordScreenState extends ConsumerState<ForgotPasswordScreen> {
             ],
           ),
         ),
-        // Phone sign-ups have no password to reset.
-        ZPageCard(
-          padding: const EdgeInsets.symmetric(
-            horizontal: ZSpace.x4,
-            vertical: ZSpace.x2,
-          ),
-          child: Row(
-            children: [
-              Icon(Icons.phone_iphone_rounded, color: z.brandText),
-              const SizedBox(width: ZSpace.x3),
-              Expanded(
-                child: Text(
-                  'signedUpWithMobile'.tr(),
-                  style: t.bodyMedium!.copyWith(color: z.ink2),
-                ),
-              ),
-              AuthLink(label: 'useOtp'.tr(), onTap: () => context.pop()),
-            ],
-          ),
-        ),
         back,
       ],
     );
