@@ -188,3 +188,4 @@ export {
   computeProductPairs,
 } from "./customer/store_data";
 export { exportMyData, getInvoice, createTrackingLink, trackPage } from "./customer/files";
+export { updateMyPhone } from "./customer/phone";
