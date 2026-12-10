@@ -12,12 +12,24 @@
 # Usage (from the repo root; deploy from an up-to-date Development):
 #   bash scripts/deploy-functions.sh                 # every exported function
 #   bash scripts/deploy-functions.sh fnA fnB ...     # only these
+#   bash scripts/deploy-functions.sh --changed       # only what changed since
+#                                                    # the last full/changed deploy
+#   bash scripts/deploy-functions.sh --since REF     # only what changed since REF
 #   bash scripts/deploy-functions.sh --dry-run       # print the batches
 # Options: --batch N (default 40), --project ID (default zippy-app-2024),
 #          --max-instances N (wait until at most N instances run; default 45)
 #
 # Waiting reads Cloud Monitoring (read-only) with your gcloud login. Without
 # gcloud it waits a fixed 15 minutes between batches instead.
+#
+# --changed: a function is picked when a file it imports (directly or not)
+# changed, or it's newly exported; everything when package.json, the
+# lockfile, tsconfig.json, firebase.json, index.ts outside its export lines,
+# or functions/.env / .env.<project> changed (scripts/functions-changed.cjs).
+# A full or --changed run that deploys everything it picked records the
+# commit (and an .env hash) in .git/zyppi-functions-deployed, the base for the
+# next --changed. Only from a clean functions/ tree. Not seen: secret values
+# changed in Secret Manager — redeploy those functions by name.
 #
 # Never deletes anything: a function removed from the code must be deleted
 # with `firebase functions:delete <name> --region asia-south1`. Rules and
@@ -30,6 +42,8 @@ REGION=asia-south1
 BATCH=40
 MAX_INSTANCES=45
 DRY_RUN=0
+CHANGED=0
+SINCE=""
 POLL_SECONDS=60
 MAX_WAIT_SECONDS=1800
 FIXED_WAIT_SECONDS=900
@@ -41,11 +55,35 @@ while [ $# -gt 0 ]; do
     --project) PROJECT="$2"; shift 2 ;;
     --max-instances) MAX_INSTANCES="$2"; shift 2 ;;
     --dry-run) DRY_RUN=1; shift ;;
-    -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
+    --changed) CHANGED=1; shift ;;
+    --since) CHANGED=1; SINCE="$2"; shift 2 ;;
+    -h|--help) sed -n '2,35p' "$0"; exit 0 ;;
     -*) echo "Unknown option $1" >&2; exit 2 ;;
     *) NAMES+=("$1"); shift ;;
   esac
 done
+
+# Last deploy state (shared by every worktree of this clone).
+STATE_FILE="$(git rev-parse --git-common-dir)/zyppi-functions-deployed"
+EXPLICIT=0
+[ ${#NAMES[@]} -gt 0 ] && EXPLICIT=1
+if [ "$CHANGED" = 1 ] && [ "$EXPLICIT" = 1 ]; then
+  echo "--changed/--since pick the functions themselves: don't also name some." >&2
+  exit 2
+fi
+
+# The env files firebase deploys with (gitignored, so hashed separately).
+env_hash() {
+  local f
+  for f in functions/.env "functions/.env.$PROJECT"; do
+    [ -f "$f" ] && printf '%s %s\n' "$f" "$(shasum -a 256 < "$f" | cut -c1-64)"
+  done | shasum -a 256 | cut -c1-64
+}
+
+# functions/ (and firebase.json) match HEAD exactly.
+tree_clean() {
+  [ -z "$(git status --porcelain -- functions firebase.json 2>/dev/null)" ]
+}
 
 # Every function exported from functions/src/index.ts ("export { a, b } from"
 # and "export const x"), unless names were given.
@@ -63,6 +101,39 @@ if [ ${#NAMES[@]} -eq 0 ]; then
   ')
 fi
 [ ${#NAMES[@]} -gt 0 ] || { echo "No functions found." >&2; exit 1; }
+
+if [ "$CHANGED" = 1 ]; then
+  if ! tree_clean; then
+    echo "--changed compares commits: commit or stash the changes under functions/ first." >&2
+    git status --short -- functions firebase.json >&2
+    exit 2
+  fi
+  base="$SINCE"
+  if [ -z "$base" ]; then
+    if [ ! -f "$STATE_FILE" ]; then
+      echo "No record of the last deploy in this clone. Run a full deploy once," >&2
+      echo "or give the deployed commit: --since <commit>." >&2
+      exit 2
+    fi
+    base=$(sed -n 1p "$STATE_FILE")
+  fi
+  echo "== Changes since ${base:0:9} (HEAD $(git rev-parse --short HEAD))"
+  picked=()
+  if [ -z "$SINCE" ] && [ "$(sed -n 2p "$STATE_FILE")" != "$(env_hash)" ]; then
+    echo "   everything: functions/.env or .env.$PROJECT changed"
+  else
+    out=$(node scripts/functions-changed.cjs "$base") || exit 2
+    if [ "$out" != "ALL" ]; then
+      while IFS= read -r n; do [ -n "$n" ] && picked+=("$n"); done <<< "$out"
+      if [ ${#picked[@]} -eq 0 ]; then
+        echo "== No function changed since ${base:0:9}: nothing to deploy."
+        [ "$DRY_RUN" = 1 ] || printf '%s\n%s\n' "$(git rev-parse HEAD)" "$(env_hash)" > "$STATE_FILE"
+        exit 0
+      fi
+      NAMES=("${picked[@]}")
+    fi
+  fi
+fi
 
 # Running Cloud Run instances in the region (all services, active + idle):
 # the highest count in the last 5 minutes, or "" if it can't be read.
@@ -176,6 +247,15 @@ done
 echo
 if [ ${#failed[@]} -eq 0 ]; then
   echo "== All $total functions deployed."
+  # A full or --changed run: remember the commit for the next --changed.
+  if [ "$EXPLICIT" = 0 ]; then
+    if tree_clean; then
+      printf '%s\n%s\n' "$(git rev-parse HEAD)" "$(env_hash)" > "$STATE_FILE"
+      echo "   Recorded $(git rev-parse --short HEAD) as deployed (base for --changed)."
+    else
+      echo "   functions/ has uncommitted changes: not recorded as a deploy base."
+    fi
+  fi
 else
   echo "== Still failing: ${failed[*]}"
   echo "   Rerun later with: bash scripts/deploy-functions.sh ${failed[*]}"
