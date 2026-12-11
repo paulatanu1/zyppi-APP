@@ -479,11 +479,14 @@ service cloud.firestore {
       function theReturn() {
         return get(/databases/$(database)/documents/returns/$(returnId)).data;
       }
-      // Where to collect (address, pin, phone): the assigned rider and
-      // staff only. Never the store (sellers don't see customers).
+      // Where to collect (address, pin, phone): staff, and the assigned
+      // rider only while the pickup is under way (the rider app shows it
+      // only before pickup; nothing after it closes). Never the store
+      // (sellers don't see customers).
       match /private/customer {
         allow read: if hasRole(['ops', 'support'])
-          || (signedIn() && theReturn().get('riderId', '') == request.auth.uid);
+          || (signedIn() && theReturn().get('riderId', '') == request.auth.uid
+              && theReturn().get('status', '') in ['assigned', 'at_customer', 'picked_up', 'at_store']);
         allow write: if false;
       }
       // The code the customer shows the rider at the door: customer + staff.
@@ -650,13 +653,16 @@ service cloud.firestore {
     }
 
     // Gig slot capacity (riderBookSlot) and incentive campaigns: riders
-    // read them to book and to see their progress.
+    // read them to book and to see their progress (riders and applicants
+    // with a riders/{uid} doc, and staff; not customers).
     match /gigSlots/{id} {
-      allow read: if signedIn();
+      allow read: if isAdmin()
+        || (signedIn() && exists(/databases/$(database)/documents/riders/$(request.auth.uid)));
       allow write: if false;
     }
     match /riderOffers/{id} {
-      allow read: if signedIn();
+      allow read: if isAdmin()
+        || (signedIn() && exists(/databases/$(database)/documents/riders/$(request.auth.uid)));
       allow write: if false;
     }
     // Finance: every rider's payout requests in one list.
@@ -688,9 +694,14 @@ service cloud.firestore {
         allow read: if sellerMember(sellerId) || hasRole(['ops']);
         allow write: if false;
       }
-      // Bank account / UPI for payouts.
+      // Bank account / UPI for payouts: the owner (owner uid, or an owner
+      // login of this shop) and finance only; staff logins don't see it.
       match /private/{doc} {
-        allow read: if sellerMember(sellerId) || hasRole(['finance']);
+        allow read: if (signedIn()
+            && (request.auth.uid == sellerId
+                || (request.auth.token.get('sellerId', '') == sellerId
+                    && request.auth.token.get('sellerRole', '') == 'owner')))
+          || hasRole(['finance']);
         allow write: if false;
       }
       // The shop's logins mark inbox entries read (seller app → Inbox).
