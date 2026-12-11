@@ -164,6 +164,52 @@ describe("firestore.rules", () => {
     await assertSucceeds(getDoc(doc(env.authenticatedContext("applicant").firestore(), "config/riders")));
   });
 
+  it("keeps gig slots and rider incentives from customers", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "riders/applicant"), { status: "pending" });
+      await setDoc(doc(db, "gigSlots/s1"), { capacity: 5 });
+      await setDoc(doc(db, "riderOffers/r1"), { title: "10 trips bonus" });
+    });
+    const alice = env.authenticatedContext("alice").firestore();
+    const applicant = env.authenticatedContext("applicant").firestore();
+    const admin = env.authenticatedContext("boss", { admin: true }).firestore();
+    for (const path of ["gigSlots/s1", "riderOffers/r1"]) {
+      await assertFails(getDoc(doc(alice, path)));
+      await assertSucceeds(getDoc(doc(applicant, path)));
+      await assertSucceeds(getDoc(doc(admin, path)));
+    }
+  });
+
+  it("shows a seller's bank details to the owner and finance only", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "sellers/shop1/private/payout"), { upi: "shop1@upi" });
+    });
+    const path = "sellers/shop1/private/payout";
+    const login = (uid: string, claims: Record<string, unknown>) => env.authenticatedContext(uid, claims).firestore();
+    await assertFails(getDoc(doc(login("staff1", { sellerId: "shop1", sellerRole: "staff" }), path)));
+    await assertSucceeds(getDoc(doc(login("shop1", {}), path)));
+    await assertSucceeds(getDoc(doc(login("owner2", { sellerId: "shop1", sellerRole: "owner" }), path)));
+    await assertFails(getDoc(doc(login("owner3", { sellerId: "shop2", sellerRole: "owner" }), path)));
+    await assertSucceeds(getDoc(doc(login("fin", { role: "finance" }), path)));
+  });
+
+  it("shows a return's customer address to the rider only while the pickup is under way", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      const db = ctx.firestore();
+      await setDoc(doc(db, "returns/r1"), { userId: "alice", riderId: "ravi", status: "assigned" });
+      await setDoc(doc(db, "returns/r1/private/customer"), { addressText: "12 Station Rd", phone: "+919830012345" });
+      await setDoc(doc(db, "returns/r2"), { userId: "alice", riderId: "ravi", status: "received" });
+      await setDoc(doc(db, "returns/r2/private/customer"), { addressText: "12 Station Rd", phone: "+919830012345" });
+    });
+    const ravi = env.authenticatedContext("ravi", { rider: true }).firestore();
+    await assertSucceeds(getDoc(doc(ravi, "returns/r1/private/customer")));
+    await assertFails(getDoc(doc(ravi, "returns/r2/private/customer")));
+    const ops = env.authenticatedContext("ops1", { role: "ops" }).firestore();
+    await assertSucceeds(getDoc(doc(ops, "returns/r2/private/customer")));
+  });
+
   it("accepts only the address fields the app writes", async () => {
     const alice = env.authenticatedContext("alice").firestore();
     const ok = { label: "Home", line1: "12 Station Rd", landmark: null, lat: 23.3, lng: 86.3, isDefault: true };
