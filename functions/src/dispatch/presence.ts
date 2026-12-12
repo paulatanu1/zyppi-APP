@@ -9,7 +9,7 @@ import { RIDERS } from "../riders/model";
 import { dispatchWaiting, respondOffer } from "./dispatch";
 import { respondReturnOffer } from "../returns/dispatch";
 import { istDayAndWeek } from "./earnings";
-import { distanceM, etaMinutes, impossibleJump, isPoint, requirePoint } from "./model";
+import { distanceM, etaMinutes, isPoint, judgePing, positionAtMs, requirePoint } from "./model";
 import { HOT } from "../shared/scaling";
 import { requireDutySelfie } from "./selfie";
 
@@ -37,7 +37,8 @@ export const riderSetOnline = onCall(async (request) => {
     const p = requirePoint(request.data);
     if (request.data?.mocked === true) throw new HttpsError("failed-precondition", "MOCK_LOCATION");
     // Live selfie matched to the application selfie, every go-online.
-    await requireDutySelfie(rider, request.data?.selfie);
+    // Counted in this go-online write (a liveness-only pass), not before.
+    const selfieCount = await requireDutySelfie(rider, request.data?.selfie);
     const wasOnline = rider.get("presence.online") === true;
     batch.update(rider.ref, {
       "presence.online": true,
@@ -45,11 +46,14 @@ export const riderSetOnline = onCall(async (request) => {
       "presence.lng": p.lng,
       "presence.accuracy": p.accuracy,
       "presence.at": FieldValue.serverTimestamp(),
+      "presence.posAt": FieldValue.serverTimestamp(),
+      "presence.pending": FieldValue.delete(),
       "presence.onBreakUntil": null,
       "presence.offlineReason": null,
       ...(wasOnline ? {} : { "presence.onlineSince": FieldValue.serverTimestamp() }),
       ...(rider.get("presence.activeOrderId") ? {} : { "presence.idleSince": FieldValue.serverTimestamp() }),
       ...(await slotPresence(rider)),
+      ...selfieCount,
     });
     await batch.commit();
     await dispatchWaiting((rider.get("serviceAreaId") as string) ?? "");
@@ -99,8 +103,26 @@ export const riderPing = onCall(HOT, async (request) => {
   const prev = isPoint({ lat: presence.lat, lng: presence.lng })
     ? { lat: presence.lat as number, lng: presence.lng as number }
     : null;
-  if (request.data?.mocked === true || impossibleJump(prev, p, lastMs ? (now - lastMs) / 1000 : 0)) {
-    await rider.ref.update({ "presence.at": FieldValue.serverTimestamp(), "presence.jumps": FieldValue.increment(1) });
+  const pendingRaw = (presence.pending ?? {}) as Record<string, unknown>;
+  const pending = isPoint({ lat: pendingRaw.lat, lng: pendingRaw.lng })
+    ? { lat: pendingRaw.lat as number, lng: pendingRaw.lng as number }
+    : null;
+  // presence.at is the heartbeat (every ping); presence.posAt is when
+  // lat/lng were last accepted, so one bad fix can't freeze the position.
+  const verdict = judgePing({
+    prev,
+    posAtMs: positionAtMs(presence),
+    pending,
+    next: p,
+    mocked: request.data?.mocked === true,
+    nowMs: now,
+  });
+  if (verdict !== "accept") {
+    await rider.ref.update({
+      "presence.at": FieldValue.serverTimestamp(),
+      "presence.jumps": FieldValue.increment(1),
+      ...(verdict === "pending" ? { "presence.pending": { lat: p.lat, lng: p.lng, at: FieldValue.serverTimestamp() } } : {}),
+    });
     return state;
   }
   const slotCheckedMs = ms(presence.slotCheckedAt) ?? 0;
@@ -111,6 +133,8 @@ export const riderPing = onCall(HOT, async (request) => {
     "presence.lng": p.lng,
     "presence.accuracy": p.accuracy,
     "presence.at": FieldValue.serverTimestamp(),
+    "presence.posAt": FieldValue.serverTimestamp(),
+    "presence.pending": FieldValue.delete(),
     ...(recheckSlot ? await slotPresence(rider, now) : {}),
   });
   if (state.activeOrderId) {

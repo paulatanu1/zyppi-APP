@@ -5,13 +5,23 @@ import { db } from "../shared/firebase";
 import { pushOrderCustomer } from "../push";
 import { creditRiderDelivery } from "./effects";
 import { deliveryEarning } from "./earnings";
-import { CANNOT_DELIVER_REASONS, MAX_CODE_ATTEMPTS, type Point, type RiderStage, distanceM, isPoint } from "./model";
+import {
+  CANNOT_DELIVER_REASONS,
+  MAX_CODE_ATTEMPTS,
+  type Point,
+  type RiderStage,
+  distanceM,
+  isPoint,
+  positionAtMs,
+} from "./model";
 import { notifySeller } from "../marketplace/seller_notify";
-import { type PickupStop, STORE_GEOFENCE_M, allStopsPicked, stopReady } from "./pickups";
+import { DROP_GEOFENCE_M, type PickupStop, STORE_GEOFENCE_M, allStopsPicked, stopReady } from "./pickups";
 import { RESERVED_STORES, releaseReservation, reservedStoresOf } from "../catalog/reservations";
 import { requireRider } from "./rider_auth";
 import { RIDER_CONFIG_DOC, parseRiderConfig } from "./model";
 import { updateOrderStatus } from "../admin/orders";
+import { CUSTOMER_FAULT_REASONS, recordFailedDelivery } from "../admin/customers";
+import { logger } from "firebase-functions";
 import { PAYU_SECRETS } from "../payments/payu";
 import type { Actor } from "../shared/roles";
 
@@ -94,11 +104,14 @@ function storeIdFor(data: Record<string, unknown>, raw: unknown): string {
   return storeId ?? "store";
 }
 
-/** The rider's position from their last accepted ping, if recent enough. */
-function freshPosition(rider: DocumentSnapshot, maxAgeMs: number): Point | null {
+/**
+ * The rider's position from their last accepted ping, if recent enough.
+ * Judged by presence.posAt (a refused fix still refreshes the `at` heartbeat).
+ */
+export function freshPosition(rider: DocumentSnapshot, maxAgeMs: number, nowMs = Date.now()): Point | null {
   const p = (rider.get("presence") ?? {}) as Record<string, unknown>;
-  const at = p.at as { toMillis?: () => number } | undefined;
-  const fresh = typeof at?.toMillis === "function" && Date.now() - at.toMillis() <= maxAgeMs;
+  const at = positionAtMs(p);
+  const fresh = at != null && nowMs - at <= maxAgeMs;
   return fresh && isPoint({ lat: p.lat, lng: p.lng }) ? { lat: p.lat as number, lng: p.lng as number } : null;
 }
 
@@ -187,15 +200,50 @@ export const riderPickUp = onCall(async (request) => {
   });
 });
 
-/** Request: {orderId}. Tells the customer their rider is outside. */
+/**
+ * Whether "arrived" starts the door wait (audit D-3): the rider's last
+ * accepted position must be within DROP_GEOFENCE_M of the customer's pin,
+ * on the first call there (a far call before it doesn't count). `far` is
+ * what ops see on the order (arrivedFar) when it isn't near, or when the
+ * address has no pin (then it counts, as before).
+ */
+export function judgeArrival(o: {
+  here: Point | null;
+  drop: Point | null;
+  /** riderStage is already at_customer (an earlier call). */
+  atCustomer: boolean;
+  /** riderArrivedAt is already set. */
+  hasArrivedAt: boolean;
+}): { startWait: boolean; far: { distanceM: number | null; noCoords?: true } | null } {
+  const firstNear = !o.atCustomer || !o.hasArrivedAt;
+  if (!o.drop) return { startWait: firstNear, far: { distanceM: null, noCoords: true } };
+  if (!o.here) return { startWait: false, far: { distanceM: null } };
+  const d = distanceM(o.here, o.drop);
+  return d <= DROP_GEOFENCE_M ? { startWait: firstNear, far: null } : { startWait: false, far: { distanceM: d } };
+}
+
+/**
+ * Request: {orderId}. Tells the customer their rider is outside. Only an
+ * arrival near the drop starts the door wait (riderArrivedAt) and pushes
+ * the customer; a far one still moves the rider's screen on.
+ */
 export const riderArrived = onCall(async (request) => {
   const rider = await requireRider(request);
-  const res = await onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data }) => {
+  const res = await onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data, rider: r }) => {
     if (data.status !== "out_for_delivery") throw new HttpsError("failed-precondition", "WRONG_STEP");
-    const first = stageOf(data) !== "at_customer";
+    const a = (data.address ?? {}) as Record<string, unknown>;
+    const drop = isPoint({ lat: a.lat, lng: a.lng }) ? { lat: a.lat as number, lng: a.lng as number } : null;
+    const arrival = judgeArrival({
+      here: freshPosition(r, POSITION_MAX_AGE_MS),
+      drop,
+      atCustomer: stageOf(data) === "at_customer",
+      hasArrivedAt: data.riderArrivedAt != null,
+    });
+    const first = arrival.startWait;
     tx.update(order.ref, {
       riderStage: "at_customer",
       ...(first ? { riderArrivedAt: FieldValue.serverTimestamp() } : {}),
+      ...(arrival.far ? { arrivedFar: { ...arrival.far, at: FieldValue.serverTimestamp() } } : {}),
     });
     return { ok: true, first, orderId: order.id };
   });
@@ -268,7 +316,10 @@ export const riderCannotDeliver = onCall(async (request) => {
     if (data.status !== "out_for_delivery") throw new HttpsError("failed-precondition", "WRONG_STEP");
     if (reason === "customer_unreachable") {
       const config = parseRiderConfig((await tx.get(db.doc(RIDER_CONFIG_DOC))).data());
-      const left = doorWaitLeftMs(data.riderArrivedAt, config.waitMinutes, Date.now());
+      // Only once at the door: before "arrived" the full wait is left (a
+      // reassigned order starts over, see arrivalReset).
+      const arrivedAt = stageOf(data) === "at_customer" ? data.riderArrivedAt : undefined;
+      const left = doorWaitLeftMs(arrivedAt, config.waitMinutes, Date.now());
       if (left > 0) throw new HttpsError("failed-precondition", "WAIT_AT_DOOR", { secondsLeft: Math.ceil(left / 1000) });
     }
     tx.update(order.ref, {
@@ -302,7 +353,8 @@ export const FAILED_DELIVERY_ACTOR: Actor = { uid: "system:failed_delivery", rol
 export const riderReturnedToStore = onCall({ secrets: PAYU_SECRETS }, async (request) => {
   const rider = await requireRider(request);
   const orderId = orderIdOf(request.data?.orderId);
-  return updateOrderStatus(
+  let customerId = null as string | null; // set in the guard (inside the transaction)
+  const result = await updateOrderStatus(
     FAILED_DELIVERY_ACTOR,
     { orderId, status: "cancelled", reason: "Delivery failed: returned to store" },
     undefined,
@@ -313,8 +365,22 @@ export const riderReturnedToStore = onCall({ secrets: PAYU_SECRETS }, async (req
       const here = freshPosition(rider, POSITION_MAX_AGE_MS);
       if (!here) throw new HttpsError("failed-precondition", "LOCATION_NEEDED");
       if (!nearAnyStore(d, here)) throw new HttpsError("failed-precondition", "NOT_AT_STORE");
+      // Only failures that were the customer's doing count (audit C-4).
+      const reason = (d.cannotDeliver as { reason?: string } | undefined)?.reason;
+      customerId = typeof d.userId === "string" && CUSTOMER_FAULT_REASONS.includes(reason ?? "") ? d.userId : null;
     },
   );
+  // Cancelled: counts towards turning the customer's cash on delivery off.
+  // A repeat call is refused above (ORDER_CANCELLED), so once. The cancel
+  // has committed: a counter failure is logged, never shown to the rider.
+  if (customerId) {
+    try {
+      await recordFailedDelivery(customerId);
+    } catch (e) {
+      logger.error("failed delivery not counted", { event: "order.failed_delivery_count", orderId, error: String(e) });
+    }
+  }
+  return result;
 });
 
 /** True when `here` is within the geofence of one of the order's pickup stops (or it has no known store positions). */

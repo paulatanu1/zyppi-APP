@@ -1,6 +1,8 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { beforeEach, describe, expect, it } from "vitest";
 import { updateFeatures } from "../../src/admin/features";
+import { adminClearSelfieReview } from "../../src/dispatch/admin";
+import { SELFIE_REVIEW_CLEAR_MS, reviewClearedAt } from "../../src/dispatch/selfie";
 import { setStaffRole } from "../../src/admin/staff";
 import { quoteOrder } from "../../src/orders/quote";
 import { auth, db } from "../../src/shared/firebase";
@@ -131,5 +133,34 @@ describe("setStaffRole", () => {
     await expect(setStaffRole(boss, { email: "boss@zyppi.test", role: null })).rejects.toThrow(
       "You can't change your own role",
     );
+  });
+});
+
+describe("adminClearSelfieReview (audit D-1)", () => {
+  const clear = (role: string | null, riderId: unknown) =>
+    (adminClearSelfieReview as unknown as { run: (r: never) => Promise<{ clearedUntil: number }> }).run({
+      auth: { uid: "staff-1", token: role ? { role } : {} },
+      app: { appId: "test" },
+      data: { riderId },
+      rawRequest: {},
+    } as never);
+
+  it("ops clear a rider for a week, audited", async () => {
+    await db.doc("riders/r1").set({ status: "approved" });
+    const before = Date.now();
+    const { clearedUntil } = await clear("ops", "r1");
+    expect(clearedUntil).toBeGreaterThanOrEqual(before + SELFIE_REVIEW_CLEAR_MS);
+    const review = (await db.doc("riders/r1").get()).get("selfieReview");
+    expect(review.by).toBe("staff-1");
+    expect(reviewClearedAt(review, Date.now())).toBe(true);
+    expect((await audits()).map((a) => a.action)).toContain("rider.selfie_review_clear");
+  });
+
+  it("only ops / super_admin, only real riders", async () => {
+    await db.doc("riders/r1").set({ status: "approved" });
+    await expect(clear("catalog", "r1")).rejects.toThrow("Not authorized");
+    await expect(clear(null, "r1")).rejects.toThrow("Not authorized");
+    await expect(clear("super_admin", "nobody")).rejects.toThrow("Rider not found");
+    await expect(clear("ops", "")).rejects.toThrow("Invalid riderId");
   });
 });

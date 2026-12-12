@@ -11,7 +11,7 @@ import { queueRefundInTx, sendRefund } from "../payments/refunds";
 import { logger } from "firebase-functions";
 import { RIDERS } from "../riders/model";
 import { releaseRedemption } from "../coupons/usage";
-import { bindRider, creditRiderDelivery, releaseRider, withdrawOffer } from "../dispatch/effects";
+import { arrivalReset, bindRider, creditRiderDelivery, releaseRider, withdrawOffer } from "../dispatch/effects";
 import { deliveryEarning, prepareCancelledTrip } from "../dispatch/earnings";
 import { writeWalletEntry } from "../wallet/ledger";
 import { RESERVED_STORES, releaseReservation, reservedStoresOf } from "../catalog/reservations";
@@ -126,6 +126,7 @@ export async function updateOrderStatus(
           update.offer = FieldValue.delete();
         }
         if (prevRider) releaseRider(tx, prevRider);
+        Object.assign(update, arrivalReset());
         if (riderId) {
           bindRider(tx, orderRef.id, riderId);
           update.riderStage = "accepted";
@@ -231,6 +232,7 @@ export async function updateOrderStatus(
     }
     if (input.riderId !== undefined && riderId !== prevRider) {
       if (prevRider) releaseRider(tx, prevRider);
+      Object.assign(update, arrivalReset());
       if (riderId) {
         bindRider(tx, orderRef.id, riderId);
         update.riderStage = "accepted";

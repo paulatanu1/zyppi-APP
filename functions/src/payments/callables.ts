@@ -6,14 +6,16 @@ import { HttpsError, onCall } from "firebase-functions/https";
 import { db } from "../shared/firebase";
 import { assertHasPhone } from "../shared/account_checks";
 import { requireAccount, requireString, requireUid, toHttpsError } from "../shared/callable";
-import { assertCanOrder, getFeatures } from "../shared/features";
+import { METHOD_UNAVAILABLE, assertCanOrder, getFeatures } from "../shared/features";
 import { ONLINE_METHODS, OrderError, quoteOrder } from "../orders/quote";
+import { normalizeCode } from "../coupons/model";
 import { PRICE_CHANGED, shownTotalOf } from "../orders/place_order";
 import { logLifecycle } from "../shared/log";
 import {
   PAYU_SECRETS,
   amountString,
   classifyHash,
+  isPayUProd,
   merchantKey,
   merchantSalt,
   newTxnId,
@@ -29,6 +31,24 @@ import { HOT } from "../shared/scaling";
 import { rateLimit } from "../shared/rate_limit";
 
 const PRODUCT_INFO = "Zyppi order";
+
+/** The production Firebase project: PayU must be in PRODUCTION there. */
+export const PROD_PROJECT_ID = "zippy-app-2024";
+
+/**
+ * True when PayU is still in TEST mode on the production project (audit
+ * C-1): customers would "pay" in PayU's sandbox and get real orders.
+ */
+export function payUTestOnProd(projectId: string | undefined, payUProd: boolean): boolean {
+  return projectId === PROD_PROJECT_ID && !payUProd;
+}
+
+/**
+ * The customer already has an unfinished online checkout with this coupon
+ * (audit C-6): a one-use coupon can't be paid for twice at once. Ends when
+ * that checkout is paid, fails or expires (settle.ts, reconcile.ts).
+ */
+export const COUPON_IN_USE = "COUPON_IN_USE";
 
 /** PayU wants a plain first name, a valid-looking email and 10 digits. */
 function payerDetails(user: Record<string, unknown>, authPhone: string | undefined) {
@@ -65,7 +85,8 @@ function payerDetails(user: Record<string, unknown>, authPhone: string | undefin
  *           deliverySlotId, couponCode?, tipPaise?, useWallet?, walletBalancePaise?,
  *           expectedTotalPaise?}
  * A total different from `expectedTotalPaise` (the bill the app showed) is
- * refused with PRICE_CHANGED before PayU opens.
+ * refused with PRICE_CHANGED before PayU opens; a coupon already on another
+ * open checkout of the customer's with COUPON_IN_USE.
  * Response: {txnid, key, amount, productInfo, firstName, email, phone,
  *            environment, userCredential, amountPaise, walletPaise, totalPaise}
  */
@@ -77,6 +98,10 @@ export const createPayUOrder = onCall({ ...HOT, secrets: PAYU_SECRETS }, async (
   const paymentMethod = typeof data.paymentMethod === "string" ? data.paymentMethod : "UPI";
   if (!ONLINE_METHODS.includes(paymentMethod)) {
     throw new HttpsError("invalid-argument", "Invalid request");
+  }
+  if (payUTestOnProd(process.env.GCLOUD_PROJECT, isPayUProd())) {
+    logger.error("payu.test_on_prod", { event: "payu.test_on_prod", uid, paymentMethod });
+    throw new HttpsError("failed-precondition", METHOD_UNAVAILABLE);
   }
   const features = await getFeatures();
   assertCanOrder(features, paymentMethod);
@@ -94,6 +119,7 @@ export const createPayUOrder = onCall({ ...HOT, secrets: PAYU_SECRETS }, async (
     paymentMethod,
     deliveryInstructions: parseInstructions(data.deliveryInstructions),
   };
+  const coupon = normalizeCode(params.couponCode);
 
   const shownTotal = shownTotalOf(data);
   const useWallet = data.useWallet === true;
@@ -111,6 +137,7 @@ export const createPayUOrder = onCall({ ...HOT, secrets: PAYU_SECRETS }, async (
       // The customer's earlier open checkouts: their stock moves to this
       // one, so at most one cart per customer is held (stock_hold.ts).
       const prior = await readPriorHolds(tx, uid);
+      if (coupon && prior.couponCodes.includes(coupon)) throw new HttpsError("failed-precondition", COUPON_IN_USE);
       const quote = await quoteOrder(tx, { ...params, heldUnits: prior.held });
       const totalPaise = quote.totalPaise;
       if (shownTotal != null && totalPaise !== shownTotal) throw new OrderError(PRICE_CHANGED);

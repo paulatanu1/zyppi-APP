@@ -1,4 +1,4 @@
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { addToInbox } from "../notifications/inbox";
 import { pushToDevices, tokensOf } from "../notifications/tokens";
 import { HttpsError, onCall } from "firebase-functions/https";
@@ -7,6 +7,8 @@ import { requireString } from "../shared/callable";
 import { auth, db } from "../shared/firebase";
 import { hasContactPhone } from "../shared/account_checks";
 import { type Actor, requireRole } from "../shared/roles";
+import { OPEN_ORDER_STATUSES } from "../account";
+import { COD } from "../orders/quote";
 
 /**
  * Customers module. Profiles, addresses and orders are read by the admin
@@ -20,6 +22,86 @@ export const BLOCKED_MESSAGE = "ACCOUNT_BLOCKED";
 export async function assertNotBlocked(uid: string): Promise<void> {
   const user = await db.collection("users").doc(uid).get();
   if (user.get("blocked") === true) throw new HttpsError("failed-precondition", BLOCKED_MESSAGE);
+}
+
+// ------------------------------------------------- cash-on-delivery limits
+
+/** Open cash-on-delivery orders one customer may have (audit C-4); other methods don't count. */
+export const MAX_OPEN_COD_ORDERS = 2;
+export const TOO_MANY_OPEN_ORDERS = "TOO_MANY_OPEN_ORDERS";
+/** Failed deliveries in FAILED_DELIVERY_WINDOW_MS that turn cash on delivery off. */
+export const COD_FAILED_DELIVERY_LIMIT = 2;
+export const FAILED_DELIVERY_WINDOW_MS = 30 * 86_400_000;
+export const COD_UNAVAILABLE = "COD_UNAVAILABLE";
+/** Open orders read for the cap (all methods; only cash ones are counted). */
+const OPEN_ORDERS_READ = 10;
+/** "Can't deliver" reasons that are the customer's doing; only these count. */
+export const CUSTOMER_FAULT_REASONS: readonly string[] = ["customer_unreachable", "customer_refused", "wrong_address"];
+/** Failed-delivery times kept on the user (only the window matters). */
+const MAX_FAILED_DELIVERIES_KEPT = 10;
+
+const millisOf = (v: unknown): number | null => {
+  const t = v as { toMillis?: () => number } | null | undefined;
+  return typeof t?.toMillis === "function" ? t.toMillis() : null;
+};
+
+/**
+ * Times (ms, oldest first) of failed deliveries in the window, from
+ * users/{uid}.failedDeliveries (Timestamps; written only by the server,
+ * riderReturnedToStore).
+ */
+export function recentFailedDeliveries(raw: unknown, nowMs: number): number[] {
+  const list = Array.isArray(raw) ? raw : [];
+  return list
+    .map(millisOf)
+    .filter((t): t is number => t !== null && nowMs - t < FAILED_DELIVERY_WINDOW_MS && t <= nowMs + 60_000)
+    .sort((a, b) => a - b);
+}
+
+/** failedDeliveries after one more at `nowMs` (older than the window dropped). */
+export function withFailedDelivery(raw: unknown, nowMs: number): number[] {
+  return [...recentFailedDeliveries(raw, nowMs), nowMs].slice(-MAX_FAILED_DELIVERIES_KEPT);
+}
+
+/** Why this customer can't pay cash on delivery now, or null. */
+export function codBlocker(input: { openOrders: number; failedDeliveries: unknown; nowMs: number }): string | null {
+  if (recentFailedDeliveries(input.failedDeliveries, input.nowMs).length >= COD_FAILED_DELIVERY_LIMIT) {
+    return COD_UNAVAILABLE;
+  }
+  if (input.openOrders >= MAX_OPEN_COD_ORDERS) return TOO_MANY_OPEN_ORDERS;
+  return null;
+}
+
+/**
+ * Throws COD_UNAVAILABLE / TOO_MANY_OPEN_ORDERS when a new cash order
+ * would be one too many (placeOrder, before its transaction). Wallet and
+ * replacement orders aren't checked.
+ */
+export async function assertCodAllowed(uid: string, nowMs = Date.now()): Promise<void> {
+  const [user, open] = await Promise.all([
+    db.collection("users").doc(uid).get(),
+    db
+      .collection("orders")
+      .where("userId", "==", uid)
+      .where("status", "in", OPEN_ORDER_STATUSES)
+      .limit(OPEN_ORDERS_READ)
+      .get(),
+  ]);
+  // Same check as the rider's cash step (dispatch/delivery.ts riderDeliver).
+  const openCod = open.docs.filter((d) => (d.get("payment") as { method?: string } | undefined)?.method === COD).length;
+  const blocker = codBlocker({ openOrders: openCod, failedDeliveries: user.get("failedDeliveries"), nowMs });
+  if (blocker) throw new HttpsError("failed-precondition", blocker);
+}
+
+/** Counts a failed delivery against the customer (after riderReturnedToStore cancelled the order). */
+export async function recordFailedDelivery(uid: string, nowMs = Date.now()): Promise<void> {
+  const ref = db.collection("users").doc(uid);
+  await db.runTransaction(async (tx) => {
+    const user = await tx.get(ref);
+    if (!user.exists) return; // account deleted meanwhile: nothing to count against
+    const times = withFailedDelivery(user.get("failedDeliveries"), nowMs);
+    tx.update(ref, { failedDeliveries: times.map((t) => Timestamp.fromMillis(t)) });
+  });
 }
 
 /** Auth-only facts about a customer (email and sign-in methods live in Auth). */

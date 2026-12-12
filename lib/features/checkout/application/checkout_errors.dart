@@ -11,6 +11,12 @@ import 'package:zippy/core/widgets/z_commerce.dart';
 String friendlyOrderError(Object error) {
   final message = _messageOf(error);
   if (message == 'PRICE_CHANGED') return 'errorPriceChanged'.tr();
+  // functions/src/admin/customers.ts: cash-on-delivery limits.
+  if (message == 'TOO_MANY_OPEN_ORDERS') return 'errorTooManyOpenOrders'.tr();
+  if (message == 'COD_UNAVAILABLE') return 'errorCodUnavailable'.tr();
+  // functions/src/payments/callables.ts: the coupon is on another open
+  // online checkout.
+  if (message == 'COUPON_IN_USE') return 'errorCouponInUse'.tr();
 
   final outOfStock = RegExp(r'Insufficient stock for (.+)').firstMatch(message);
   if (outOfStock != null) {

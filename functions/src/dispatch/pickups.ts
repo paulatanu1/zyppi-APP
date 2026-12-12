@@ -19,6 +19,8 @@ export const PICKUP_CODES = "pickupCodes";
 
 /** The rider must be this close to a seller's shop to arrive there. */
 export const STORE_GEOFENCE_M = 150;
+/** The rider must be this close to the customer's pin to start the door wait (audit D-3). */
+export const DROP_GEOFENCE_M = 300;
 
 export type StopStatus = "pending" | "accepted" | "ready" | "picked" | "issue";
 
