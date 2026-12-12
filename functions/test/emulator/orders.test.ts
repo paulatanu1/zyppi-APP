@@ -1,8 +1,14 @@
+import { Timestamp } from "firebase-admin/firestore";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../../src/shared/firebase";
+import { recordFailedDelivery } from "../../src/admin/customers";
+import { riderArrived, riderCannotDeliver, riderReturnedToStore } from "../../src/dispatch/delivery";
+import { updateOrderStatus } from "../../src/admin/orders";
+import { placeOrder } from "../../src/orders/place_order";
+import { clearFeaturesCache } from "../../src/shared/features";
 import { MAX_CART_LINES, OrderError, TOO_MANY_CART_LINES, placeOrderInTx, quoteOrder } from "../../src/orders/quote";
 import { placePaidOrder } from "../../src/payments/place_paid_order";
-import { STORE_A, STORE_B, UID, params, resetData } from "./fixtures";
+import { SLOT, STORE_A, STORE_B, UID, params, resetData } from "./fixtures";
 
 const quote = (p = params()) => db.runTransaction((tx) => quoteOrder(tx, p as never));
 const place = (p = params()) =>
@@ -12,12 +18,20 @@ const place = (p = params()) =>
 const stockOf = async (store: string, variant: string) =>
   (await db.doc(`inventory/${store}_${variant}`).get()).get("quantity");
 
-async function intent(id: string, amountPaise: number) {
+async function intent(id: string, amountPaise: number, couponCode: string | null = null) {
   await db.doc(`paymentIntents/${id}`).set({
     userId: UID, amountPaise, paymentMethod: "UPI", addressId: "home",
-    deliverySlotId: "slot-1", couponCode: null, tipPaise: 0, status: "created", orderId: null,
+    deliverySlotId: "slot-1", couponCode, tipPaise: 0, status: "created", orderId: null,
   });
 }
+
+/** A signed-in customer's / rider's callable request (App Check present). */
+const call = (uid: string, data: Record<string, unknown>) =>
+  ({ auth: { uid, token: { firebase: { sign_in_provider: "phone" } } }, app: { appId: "test" }, data, rawRequest: {} }) as never;
+
+/** An open order of the customer's, as the cap query sees it. */
+const openOrder = (id: string, status = "placed", method = "Cash on delivery") =>
+  db.doc(`orders/${id}`).set({ userId: UID, status, payment: { method } });
 
 describe("quoteOrder", () => {
   beforeEach(() => resetData());
@@ -203,5 +217,245 @@ describe("concurrency", () => {
     expect(failed.reason).toBeInstanceOf(OrderError);
     expect([await stockOf(STORE_A, "v-milk"), await stockOf(STORE_B, "v-milk")]).toEqual([0, 0]);
     expect((await db.collection("orders").get()).size).toBe(1);
+  });
+});
+
+describe("cash-on-delivery limits (audit C-4)", () => {
+  beforeEach(async () => {
+    await resetData();
+    clearFeaturesCache();
+    await db.doc(`users/${UID}`).set({ phone: "9800000000", walletPaise: 100_000 });
+  });
+
+  const order = (paymentMethod: string) =>
+    (placeOrder as unknown as { run: (r: never) => Promise<{ orderId: string }> }).run(
+      call(UID, { addressId: "home", deliverySlotId: SLOT, paymentMethod }),
+    );
+
+  it("refuses a third open cash order", async () => {
+    await openOrder("o1");
+    expect((await order("Cash on delivery")).orderId).toBeTruthy(); // the second open one
+    await resetData();
+    await db.doc(`users/${UID}`).set({ phone: "9800000000" });
+    await openOrder("o1");
+    await openOrder("o2", "out_for_delivery");
+    await expect(order("Cash on delivery")).rejects.toThrow("TOO_MANY_OPEN_ORDERS");
+  });
+
+  it("only open cash orders count: 2 open wallet orders + cash goes through", async () => {
+    await openOrder("o1", "placed", "Wallet");
+    await openOrder("o2", "out_for_delivery", "UPI");
+    expect((await order("Cash on delivery")).orderId).toBeTruthy();
+  });
+
+  it("still takes a wallet order with two open", async () => {
+    await openOrder("o1");
+    await openOrder("o2", "packed");
+    const { orderId } = await order("Wallet");
+    expect((await db.doc(`orders/${orderId}`).get()).get("walletPaise")).toBe(2 * 6400 + 500);
+  });
+
+  it("delivered and cancelled orders don't count", async () => {
+    await openOrder("o1", "delivered");
+    await openOrder("o2", "cancelled");
+    await openOrder("o3");
+    expect((await order("Cash on delivery")).orderId).toBeTruthy();
+  });
+
+  it("turns cash on delivery off after 2 failed deliveries in 30 days; wallet still works", async () => {
+    await recordFailedDelivery(UID);
+    expect((await order("Cash on delivery")).orderId).toBeTruthy();
+    await resetData();
+    await db.doc(`users/${UID}`).set({
+      phone: "9800000000",
+      walletPaise: 100_000,
+      failedDeliveries: [Timestamp.fromMillis(Date.now() - 31 * 86_400_000), Timestamp.fromMillis(Date.now() - 60_000)],
+    });
+    await recordFailedDelivery(UID);
+    expect((await db.doc(`users/${UID}`).get()).get("failedDeliveries")).toHaveLength(2);
+    await expect(order("Cash on delivery")).rejects.toThrow("COD_UNAVAILABLE");
+    expect((await order("Wallet")).orderId).toBeTruthy();
+  });
+});
+
+describe("rider at the drop and back at the store (audit D-3, C-4)", () => {
+  const RIDER = "rider-1";
+  const near = { lat: 23.333, lng: 86.362 }; // the fixture's home address
+  const far = { lat: 23.3424, lng: 86.362 }; // ~1 km north
+
+  beforeEach(async () => {
+    await resetData();
+    await db.doc(`users/${UID}`).set({ phone: "9800000000" });
+  });
+
+  async function onTheWay(stage = "picked_up") {
+    const id = await place();
+    await db.doc(`orders/${id}`).update({ riderId: RIDER, status: "out_for_delivery", riderStage: stage });
+    return id;
+  }
+  const at = (p: { lat: number; lng: number }, posAgoMs = 10_000) =>
+    db.doc(`riders/${RIDER}`).set({
+      status: "approved",
+      presence: {
+        online: true,
+        activeOrderId: null,
+        ...p,
+        at: Timestamp.now(),
+        posAt: Timestamp.fromMillis(Date.now() - posAgoMs),
+      },
+    });
+  const run = (fn: unknown, data: Record<string, unknown>) =>
+    (fn as { run: (r: never) => Promise<unknown> }).run(call(RIDER, data));
+
+  it("arrived far: rider moves on, no door wait; then near: the wait starts", async () => {
+    const id = await onTheWay();
+    await at(far);
+    await run(riderArrived, { orderId: id });
+    let o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.riderStage).toBe("at_customer");
+    expect(o.riderArrivedAt).toBeUndefined();
+    expect(o.arrivedFar.distanceM).toBeGreaterThan(300);
+    await at(near);
+    await run(riderArrived, { orderId: id });
+    o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.riderArrivedAt).toBeInstanceOf(Timestamp);
+  });
+
+  it("a stale position (fresh heartbeat only) doesn't count as arrived", async () => {
+    const id = await onTheWay();
+    await at(near, 10 * 60_000);
+    await run(riderArrived, { orderId: id });
+    const o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.riderArrivedAt).toBeUndefined();
+    expect(o.arrivedFar.distanceM).toBeNull();
+  });
+
+  it("a failed delivery brought back counts against the customer, once", async () => {
+    const id = await onTheWay("returning");
+    await db.doc(`orders/${id}`).update({ cannotDeliver: { reason: "customer_unreachable" } });
+    await at(near);
+    await run(riderReturnedToStore, { orderId: id });
+    expect((await db.doc(`orders/${id}`).get()).get("status")).toBe("cancelled");
+    expect((await db.doc(`users/${UID}`).get()).get("failedDeliveries")).toHaveLength(1);
+    await expect(run(riderReturnedToStore, { orderId: id })).rejects.toThrow("ORDER_CANCELLED");
+    expect((await db.doc(`users/${UID}`).get()).get("failedDeliveries")).toHaveLength(1);
+  });
+});
+
+describe("failed-delivery reasons and reassignment (QA B1, C-4)", () => {
+  const RIDER = "rider-1";
+  const OTHER = "rider-2";
+  const near = { lat: 23.333, lng: 86.362 };
+  const far = { lat: 23.3424, lng: 86.362 };
+  const ops = { uid: "ops-1", role: "ops" as const, email: null };
+
+  beforeEach(async () => {
+    await resetData();
+    await db.doc(`users/${UID}`).set({ phone: "9800000000" });
+  });
+
+  const riderAt = (uid: string, p: { lat: number; lng: number }) =>
+    db.doc(`riders/${uid}`).set({
+      status: "approved",
+      fullName: uid,
+      phone: "9800011111",
+      presence: { online: true, ...p, at: Timestamp.now(), posAt: Timestamp.now() },
+    });
+  const run = (fn: unknown, uid: string, data: Record<string, unknown>) =>
+    (fn as { run: (r: never) => Promise<unknown> }).run(call(uid, data));
+
+  it("a rider-side reason (unsafe location, other) doesn't count against the customer", async () => {
+    for (const reason of ["unsafe_location", "other"]) {
+      const id = await place();
+      await db.doc(`orders/${id}`).update({
+        riderId: RIDER, status: "out_for_delivery", riderStage: "returning", cannotDeliver: { reason },
+      });
+      await riderAt(RIDER, near);
+      await run(riderReturnedToStore, RIDER, { orderId: id });
+      expect((await db.doc(`orders/${id}`).get()).get("status")).toBe("cancelled");
+      await resetData();
+      await db.doc(`users/${UID}`).set({ phone: "9800000000" });
+    }
+    expect((await db.doc(`users/${UID}`).get()).get("failedDeliveries")).toBeUndefined();
+  });
+
+  it("customer_refused and wrong_address count", async () => {
+    for (const reason of ["customer_refused", "wrong_address"]) {
+      // A fresh cart, same customer (resetData would wipe the counter).
+      await db.doc(`users/${UID}/cart/v-milk`).set({ productId: "p-milk", quantity: 1 });
+      const id = await place();
+      await db.doc(`orders/${id}`).update({
+        riderId: RIDER, status: "out_for_delivery", riderStage: "returning", cannotDeliver: { reason },
+      });
+      await riderAt(RIDER, near);
+      await run(riderReturnedToStore, RIDER, { orderId: id });
+    }
+    expect((await db.doc(`users/${UID}`).get()).get("failedDeliveries")).toHaveLength(2);
+  });
+
+  it("reassigned: the old arrival is cleared, a far arrival doesn't count, unreachable is refused", async () => {
+    const id = await place();
+    await db.doc(`orders/${id}`).update({
+      riderId: RIDER,
+      status: "out_for_delivery",
+      riderStage: "at_customer",
+      riderArrivedAt: Timestamp.fromMillis(Date.now() - 60 * 60_000),
+      arrivedFar: { distanceM: null, at: Timestamp.now() },
+    });
+    await riderAt(RIDER, near);
+    await riderAt(OTHER, far);
+    await updateOrderStatus(ops, { orderId: id, status: "out_for_delivery", riderId: OTHER });
+    let o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.riderId).toBe(OTHER);
+    expect(o.riderArrivedAt).toBeUndefined();
+    expect(o.arrivedFar).toBeUndefined();
+    // Before "arrived": the full wait.
+    await expect(run(riderCannotDeliver, OTHER, { orderId: id, reason: "customer_unreachable" })).rejects.toThrow(
+      "WAIT_AT_DOOR",
+    );
+    await run(riderArrived, OTHER, { orderId: id });
+    o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.riderStage).toBe("at_customer");
+    expect(o.riderArrivedAt).toBeUndefined();
+    await expect(run(riderCannotDeliver, OTHER, { orderId: id, reason: "customer_unreachable" })).rejects.toThrow(
+      "WAIT_AT_DOOR",
+    );
+    // Another reason still goes through.
+    await run(riderCannotDeliver, OTHER, { orderId: id, reason: "wrong_address" });
+    expect((await db.doc(`orders/${id}`).get()).get("riderStage")).toBe("returning");
+  });
+});
+
+describe("a deleted coupon on a paid order (QA B9)", () => {
+  beforeEach(() => resetData({ "v-rice": 1 }));
+
+  it("gives nothing off and isn't flagged as overuse", async () => {
+    await intent("c3", 68000 + 500, "ZYPPI50");
+    await db.doc("coupons/ZYPPI50").delete();
+    const orderId = await placePaidOrder("c3", "TC3", 68000 + 500);
+    const o = (await db.doc(`orders/${orderId}`).get()).data()!;
+    expect(o.discountPaise).toBe(0);
+    expect(o.needsReview).toBeUndefined();
+  });
+});
+
+describe("a paid order whose coupon ran out meanwhile (audit C-6)", () => {
+  beforeEach(() => resetData({ "v-rice": 1 }));
+  const TOTAL = 68000 + 500 - 5000;
+
+  it("is placed, flagged for ops", async () => {
+    await intent("c1", TOTAL, "ZYPPI50");
+    await db.doc("coupons/ZYPPI50").update({ expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+    const orderId = await placePaidOrder("c1", "TC1", TOTAL);
+    expect(orderId).toBeTruthy();
+    const o = (await db.doc(`orders/${orderId}`).get()).data()!;
+    expect(o.discountPaise).toBe(5000);
+    expect(o.needsReview).toBe("coupon_overuse");
+  });
+
+  it("isn't flagged while the coupon is still good", async () => {
+    await intent("c2", TOTAL, "ZYPPI50");
+    const orderId = await placePaidOrder("c2", "TC2", TOTAL);
+    expect((await db.doc(`orders/${orderId}`).get()).get("needsReview")).toBeUndefined();
   });
 });

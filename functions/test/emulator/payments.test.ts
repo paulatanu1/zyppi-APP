@@ -11,6 +11,8 @@ import {
 import { settleIntent } from "../../src/payments/settle";
 import { quoteOrder } from "../../src/orders/quote";
 import { clearPriorHolds, readPriorHolds, writeStockHold } from "../../src/payments/stock_hold";
+import { COUPON_IN_USE, createPayUOrder } from "../../src/payments/callables";
+import { METHOD_UNAVAILABLE, clearFeaturesCache } from "../../src/shared/features";
 import { SLOT, STORE_A, STORE_B, UID, params, resetData } from "./fixtures";
 
 const NOW = Date.parse("2026-11-09T12:00:00Z");
@@ -203,5 +205,77 @@ describe("one stock hold per customer (createPayUOrder's transaction)", () => {
     expect((await settleIntent("h1", verify)).state).toBe("completed");
     // h1's order came from live stock; h2 still holds its cart.
     expect(await milk()).toEqual({ quantity: 1, reserved: 4 });
+  });
+});
+
+describe("createPayUOrder guards", () => {
+  beforeEach(async () => {
+    await resetData({ "v-rice": 1 });
+    clearFeaturesCache();
+    await db.doc(`users/${UID}`).set({ phone: "9800000000" });
+  });
+
+  const start = (data: Record<string, unknown>) =>
+    (createPayUOrder as unknown as { run: (r: never) => Promise<unknown> }).run({
+      auth: { uid: UID, token: { firebase: { sign_in_provider: "phone" } } },
+      app: { appId: "test" },
+      data: { paymentMethod: "UPI", addressId: "home", deliverySlotId: SLOT, ...data },
+      rawRequest: {},
+    } as never);
+
+  it("refuses PayU TEST mode on the production project (audit C-1)", async () => {
+    const project = process.env.GCLOUD_PROJECT;
+    const env = process.env.PAYU_ENV;
+    process.env.GCLOUD_PROJECT = "zippy-app-2024";
+    try {
+      for (const mode of [undefined, "TEST"]) {
+        if (mode === undefined) delete process.env.PAYU_ENV;
+        else process.env.PAYU_ENV = mode;
+        await expect(start({})).rejects.toThrow(METHOD_UNAVAILABLE);
+      }
+      // PRODUCTION on the production project gets past the guard.
+      process.env.PAYU_ENV = "PRODUCTION";
+      const outcome = await start({}).then(
+        () => "ok",
+        (e: Error) => e.message,
+      );
+      expect(outcome).not.toBe(METHOD_UNAVAILABLE);
+    } finally {
+      process.env.GCLOUD_PROJECT = project;
+      if (env === undefined) delete process.env.PAYU_ENV;
+      else process.env.PAYU_ENV = env;
+    }
+  });
+
+  it("refuses a second checkout with a coupon already on an open one (audit C-6)", async () => {
+    await intent("p1", 2 * MIN);
+    await db.doc("paymentIntents/p1").update({ couponCode: "zyppi50", createdAt: FieldValue.serverTimestamp() });
+    await expect(start({ couponCode: "ZYPPI50" })).rejects.toThrow(COUPON_IN_USE);
+    expect((await db.collection("paymentIntents").get()).size).toBe(1);
+  });
+
+  it("only recent open intents without an order hold the coupon", async () => {
+    await intent("p1", 2 * MIN, "failed");
+    await intent("p2", 2 * MIN);
+    await intent("p3", 2 * MIN);
+    await intent("p4", 61 * MIN); // walked away from over an hour ago
+    await db.doc("paymentIntents/p1").update({ couponCode: "ZYPPI50" });
+    await db.doc("paymentIntents/p2").update({ couponCode: "ZYPPI50", orderId: "o-1" });
+    await db.doc("paymentIntents/p3").update({ couponCode: "OTHER10" });
+    await db.doc("paymentIntents/p4").update({ couponCode: "ZYPPI50" });
+    const prior = await db.runTransaction((tx) => readPriorHolds(tx, UID, NOW));
+    expect(prior.couponCodes).toEqual(["OTHER10"]);
+  });
+
+  it("an hour-old abandoned checkout doesn't block the coupon", async () => {
+    await db.doc("paymentIntents/old").set({
+      userId: UID, status: "created", orderId: null, couponCode: "ZYPPI50",
+      createdAt: Timestamp.fromMillis(Date.now() - 61 * MIN),
+    });
+    const outcome = await start({ couponCode: "ZYPPI50" }).then(
+      () => "ok",
+      (e: Error) => e.message,
+    );
+    expect(outcome).not.toBe(COUPON_IN_USE);
   });
 });

@@ -68,5 +68,11 @@ void main() {
       expect(keyFor('MAX_PER_ITEM:5:Toned Milk'), 'errorMaxPerItem');
       expect(keyFor('MAX_UNITS_PER_ORDER:50'), 'cartMaxPerOrder');
     });
+
+    test('cash-on-delivery limits and a coupon on another checkout', () {
+      expect(keyFor('TOO_MANY_OPEN_ORDERS'), 'errorTooManyOpenOrders');
+      expect(keyFor('COD_UNAVAILABLE'), 'errorCodUnavailable');
+      expect(keyFor('COUPON_IN_USE'), 'errorCouponInUse');
+    });
   });
 }

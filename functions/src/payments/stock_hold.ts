@@ -1,6 +1,7 @@
 import { FieldValue, type DocumentReference, type Transaction } from "firebase-admin/firestore";
 import { db } from "../shared/firebase";
 import type { Quote } from "../orders/quote";
+import { normalizeCode } from "../coupons/model";
 
 /**
  * Stock held while the customer pays online.
@@ -68,6 +69,12 @@ export function writeStockHold(
   return holdRowsFrom(quote);
 }
 
+/**
+ * An open intent older than this no longer holds its coupon (a checkout
+ * the customer walked away from; PayU signs payments only this long).
+ */
+export const COUPON_HOLD_MS = 60 * 60 * 1000;
+
 /** How many of a customer's latest open intents a new checkout looks at. */
 export const PRIOR_INTENTS_LIMIT = 5;
 
@@ -76,6 +83,12 @@ export interface PriorHolds {
   refs: DocumentReference[];
   /** Their held units by inventory path. */
   held: Map<string, number>;
+  /**
+   * Coupon codes (normalised) on those open intents created in the last
+   * COUPON_HOLD_MS, held stock or not: createPayUOrder refuses a second
+   * checkout with one (COUPON_IN_USE).
+   */
+  couponCodes: string[];
 }
 
 /**
@@ -85,7 +98,7 @@ export interface PriorHolds {
  * retrying checkout can't lock up more than one cart. Read inside the
  * new intent's transaction, before any write.
  */
-export async function readPriorHolds(tx: Transaction, uid: string): Promise<PriorHolds> {
+export async function readPriorHolds(tx: Transaction, uid: string, nowMs = Date.now()): Promise<PriorHolds> {
   const snap = await tx.get(
     db
       .collection("paymentIntents")
@@ -96,14 +109,18 @@ export async function readPriorHolds(tx: Transaction, uid: string): Promise<Prio
   );
   const refs: DocumentReference[] = [];
   const held = new Map<string, number>();
+  const couponCodes: string[] = [];
   for (const doc of snap.docs) {
     if (doc.get("orderId")) continue;
+    const createdMs = (doc.get("createdAt") as { toMillis?: () => number } | undefined)?.toMillis?.();
+    const coupon = normalizeCode(doc.get("couponCode"));
+    if (coupon && createdMs != null && nowMs - createdMs < COUPON_HOLD_MS) couponCodes.push(coupon);
     const units = heldUnitsOf(doc.data());
     if (!units.size) continue;
     refs.push(doc.ref);
     for (const [path, n] of units) held.set(path, (held.get(path) ?? 0) + n);
   }
-  return { refs, held };
+  return { refs, held, couponCodes };
 }
 
 /**

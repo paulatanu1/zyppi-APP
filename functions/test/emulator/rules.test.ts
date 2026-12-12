@@ -118,6 +118,8 @@ describe("firestore.rules", () => {
     await assertSucceeds(setDoc(doc(alice, "users/alice"), { fullName: "Alice" }));
     await assertFails(getDoc(doc(bob, "users/alice")));
     await assertFails(setDoc(doc(alice, "users/alice"), { isAdmin: true }));
+    // Server-only: turns cash on delivery off (admin/customers.ts, audit C-4).
+    await assertFails(updateDoc(doc(alice, "users/alice"), { failedDeliveries: [] }));
     await assertSucceeds(setDoc(doc(alice, "users/alice/cart/v1"), { productId: "p1", quantity: 2 }));
     await assertFails(setDoc(doc(alice, "users/alice/cart/v1"), { productId: "p1", quantity: 0 }));
     await assertFails(setDoc(doc(bob, "users/alice/cart/v1"), { productId: "p1", quantity: 1 }));

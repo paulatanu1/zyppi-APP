@@ -1,7 +1,15 @@
 import { type DocumentSnapshot, FieldValue, type Transaction } from "firebase-admin/firestore";
 import { getStorage } from "firebase-admin/storage";
 import { HttpsError, onCall } from "firebase-functions/https";
-import { MAX_CODE_ATTEMPTS, RIDER_CONFIG_DOC, distanceM, isPoint, parseRiderConfig, type Point } from "../dispatch/model";
+import {
+  MAX_CODE_ATTEMPTS,
+  RIDER_CONFIG_DOC,
+  distanceM,
+  isPoint,
+  parseRiderConfig,
+  type Point,
+  positionAtMs,
+} from "../dispatch/model";
 import { STORE_GEOFENCE_M } from "../dispatch/pickups";
 import { requireRider } from "../dispatch/rider_auth";
 import { notifySeller } from "../marketplace/seller_notify";
@@ -41,11 +49,14 @@ function needStatus(data: Record<string, unknown>, allowed: ReturnStatus[]): voi
   if (!allowed.includes(data.status as ReturnStatus)) throw new HttpsError("failed-precondition", "WRONG_STEP");
 }
 
-/** The rider's position from their last accepted ping (riderPing refuses mocked GPS). */
-function freshPosition(rider: DocumentSnapshot): Point | null {
+/**
+ * The rider's position from their last accepted ping (riderPing refuses
+ * mocked GPS), judged by presence.posAt like dispatch/delivery.ts.
+ */
+export function freshPosition(rider: DocumentSnapshot, nowMs = Date.now()): Point | null {
   const p = (rider.get("presence") ?? {}) as Record<string, unknown>;
-  const at = p.at as { toMillis?: () => number } | undefined;
-  const fresh = typeof at?.toMillis === "function" && Date.now() - at.toMillis() <= 3 * 60_000;
+  const at = positionAtMs(p);
+  const fresh = at != null && nowMs - at <= 3 * 60_000;
   return fresh && isPoint({ lat: p.lat, lng: p.lng }) ? { lat: p.lat as number, lng: p.lng as number } : null;
 }
 

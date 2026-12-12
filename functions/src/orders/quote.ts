@@ -186,6 +186,11 @@ export interface Quote {
   etaMinutes: number | null;
   /** Set only when it takes something off (counted as a use). */
   couponCode: string | null;
+  /**
+   * honourCoupon only: the coupon's limits failed but it was honoured
+   * because the customer had already paid with it (audit C-6).
+   */
+  couponOverused: boolean;
   lines: QuoteLine[];
   cartRefs: DocumentReference[];
   itemTotalPaise: number;
@@ -462,6 +467,7 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
   // pays a different total from the one they saw.
   let discount = 0;
   let couponCode: string | null = null;
+  let couponOverused = false;
   const rawCode = p.replacement ? undefined : p.couponCode?.trim();
   if (rawCode) {
     const code = normalizeCode(rawCode);
@@ -472,6 +478,8 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
       discount = discountFor(lookup.terms, itemTotal);
       if (discount > 0) couponCode = lookup.code;
     }
+    // Only a real coupon past its limits that still took money off.
+    couponOverused = problem != null && problem !== "invalid" && discount > 0;
   }
 
   const delivery = deliveryConfigFrom(await tx.get(db.doc(DELIVERY_CONFIG_PATH)));
@@ -515,6 +523,7 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
     addressText,
     etaMinutes: (slotSnap.get("etaMinutes") as number | undefined) ?? null,
     couponCode,
+    couponOverused,
     lines,
     cartRefs: cartSnap ? cartSnap.docs.map((d) => d.ref) : [],
     itemTotalPaise: itemTotal,
@@ -727,6 +736,9 @@ export async function placeOrderInTx(
     totalPaise: quote.totalPaise,
     // Counted against the coupon's limits; cancelling gives the use back.
     couponRedeemed: quote.couponCode != null,
+    // A paid order whose coupon was over its limits by then: placed anyway
+    // (the customer paid that price), flagged for ops (audit C-6).
+    ...(quote.couponOverused ? { needsReview: "coupon_overuse" } : {}),
     // Added to users/{uid}.orderCount / totalSpentPaise (see below); a
     // replacement isn't a new order for the customer.
     countedForUser: !replacement,

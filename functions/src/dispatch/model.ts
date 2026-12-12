@@ -254,6 +254,44 @@ export function impossibleJump(prev: Point | null, next: Point, seconds: number)
   return distanceM(prev, next) / seconds > 150 / 3.6;
 }
 
+/** A refused fix and the next one agreeing within this: both are real (audit D-4). */
+export const PENDING_FIX_AGREE_M = 300;
+/** An accepted position older than this is replaced by the next real fix. */
+export const STALE_POSITION_MS = 10 * 60_000;
+
+/**
+ * What riderPing does with a fix:
+ * - "accept": save it as the rider's position (presence.posAt);
+ * - "pending": refuse it, but keep it in presence.pending: if the next fix
+ *   agrees with it, the jump was real (the old point was the bad one);
+ * - "reject": mocked, never used or kept.
+ * `posAtMs` is when `prev` was accepted, not the heartbeat.
+ */
+export function judgePing(o: {
+  prev: Point | null;
+  posAtMs: number | null;
+  pending: Point | null;
+  next: Point;
+  mocked: boolean;
+  nowMs: number;
+}): "accept" | "pending" | "reject" {
+  if (o.mocked) return "reject";
+  if (!o.prev || o.posAtMs == null) return "accept";
+  if (o.nowMs - o.posAtMs > STALE_POSITION_MS) return "accept";
+  if (!impossibleJump(o.prev, o.next, (o.nowMs - o.posAtMs) / 1000)) return "accept";
+  if (o.pending && distanceM(o.pending, o.next) <= PENDING_FIX_AGREE_M) return "accept";
+  return "pending";
+}
+
+/** When the rider's position was last accepted (posAt; older docs: the heartbeat `at`). */
+export function positionAtMs(presence: Record<string, unknown>): number | null {
+  for (const v of [presence.posAt, presence.at]) {
+    const t = v as { toMillis?: () => number } | null | undefined;
+    if (typeof t?.toMillis === "function") return t.toMillis();
+  }
+  return null;
+}
+
 // ------------------------------------------------------------------ dispatch
 
 export interface Candidate {

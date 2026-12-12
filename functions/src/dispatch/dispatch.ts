@@ -8,7 +8,7 @@ import { HttpsError } from "firebase-functions/https";
 import { onSchedule } from "firebase-functions/scheduler";
 import { db } from "../shared/firebase";
 import { RIDERS } from "../riders/model";
-import { bindRider, withdrawOffer } from "./effects";
+import { arrivalReset, bindRider, withdrawOffer } from "./effects";
 import { pickupPoint } from "./earnings";
 import {
   type Candidate,
@@ -20,6 +20,7 @@ import {
   isPoint,
   parseRiderConfig,
   pickRider,
+  positionAtMs,
 } from "./model";
 import { HOT } from "../shared/scaling";
 
@@ -34,7 +35,8 @@ export function candidateFrom(id: string, d: Record<string, unknown>): Candidate
     uid: id,
     lat: typeof p.lat === "number" ? p.lat : null,
     lng: typeof p.lng === "number" ? p.lng : null,
-    pingAtMs: ms(p.at),
+    // When lat/lng were last accepted (older docs: the heartbeat).
+    pingAtMs: positionAtMs(p),
     // A rider on (or offered) a return pickup is busy too (returns/dispatch.ts).
     activeOrderId: (p.activeOrderId as string | null | undefined) ?? (p.activeReturnId as string | null | undefined) ?? null,
     offerOrderId: (p.offerOrderId as string | null | undefined) ?? (p.offerReturnId as string | null | undefined) ?? null,
@@ -189,6 +191,7 @@ export async function respondOffer(uid: string, orderIdRaw: unknown, accept: unk
       riderPhone: rider.get("phone") ?? null,
       riderAssignedAt: FieldValue.serverTimestamp(),
       riderStage: "accepted",
+      ...arrivalReset(),
       offer: FieldValue.delete(),
       dispatch: {
         state: "assigned",

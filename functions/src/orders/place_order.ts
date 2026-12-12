@@ -1,5 +1,5 @@
 import { parseInstructions } from "../customer/model";
-import { assertNotBlocked } from "../admin/customers";
+import { assertCodAllowed, assertNotBlocked } from "../admin/customers";
 import { HttpsError, onCall } from "firebase-functions/https";
 import { db } from "../shared/firebase";
 import { assertHasPhone } from "../shared/account_checks";
@@ -39,6 +39,8 @@ export function shownTotalOf(data: Record<string, unknown>): number | undefined 
  * `expectedTotalPaise` is the bill total the app showed (before wallet).
  * If the server's total differs, the order is refused with PRICE_CHANGED,
  * so the customer never owes a different amount at the door (audit S11).
+ * Cash on delivery is refused with TOO_MANY_OPEN_ORDERS / COD_UNAVAILABLE
+ * (admin/customers.ts assertCodAllowed).
  * Response: {orderId}
  */
 export const placeOrder = onCall(HOT, async (request) => {
@@ -73,6 +75,9 @@ export const placeOrder = onCall(HOT, async (request) => {
 
   const shownTotal = shownTotalOf(data);
   try {
+    // Cash orders: at most MAX_OPEN_COD_ORDERS open, none after repeated
+    // failed deliveries (audit C-4). Replacements don't come through here.
+    if (paymentMethod === COD) await assertCodAllowed(uid);
     const orderId = await db.runTransaction((tx) =>
       placeOrderInTx(tx, params, { status: "pending", providerReference: null }, shownTotal, {
         wallet: {

@@ -1,5 +1,10 @@
+import { Timestamp } from "firebase-admin/firestore";
+import type { DocumentSnapshot } from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
-import { silentAlertDue } from "../../src/dispatch/dispatch";
+import { candidateFrom, silentAlertDue } from "../../src/dispatch/dispatch";
+import { doorWaitLeftMs, freshPosition, judgeArrival } from "../../src/dispatch/delivery";
+import { DROP_GEOFENCE_M } from "../../src/dispatch/pickups";
+import { freshPosition as returnPosition } from "../../src/returns/rider";
 import { istDayAndWeek } from "../../src/dispatch/earnings";
 import {
   type Candidate,
@@ -9,6 +14,9 @@ import {
   etaMinutes,
   impossibleJump,
   istHhmm,
+  judgePing,
+  PENDING_FIX_AGREE_M,
+  STALE_POSITION_MS,
   newHandoverCode,
   parseRiderConfig,
   pickRider,
@@ -238,5 +246,160 @@ describe("silentAlertDue (audit S8)", () => {
     expect(silentAlertDue(0, 1000)).toBe(true); // never alerted
     expect(silentAlertDue(5000, 1000)).toBe(false); // already alerted this silence
     expect(silentAlertDue(5000, 9000)).toBe(true); // pinged since, silent again
+  });
+});
+
+describe("riderPing position (audit D-4)", () => {
+  type Pos = { lat: number; lng: number };
+  interface State {
+    pos: Pos | null;
+    posAtMs: number | null;
+    pending: Pos | null;
+  }
+  /** What riderPing writes for each verdict (presence.ts). */
+  const step = (s: State, next: Pos, nowMs: number, mocked = false): State => {
+    const v = judgePing({ prev: s.pos, posAtMs: s.posAtMs, pending: s.pending, next, mocked, nowMs });
+    if (v === "accept") return { pos: next, posAtMs: nowMs, pending: null };
+    if (v === "pending") return { ...s, pending: next };
+    return s;
+  };
+  const start: State = { pos: null, posAtMs: null, pending: null };
+  const km2 = at(0.018); // ~2 km north
+
+  it("recovers from one bad fix: 0 km, 2 km at 60 s, then 0 km at 20 s", () => {
+    let s = step(start, store, now);
+    s = step(s, km2, now + 60_000); // 33 m/s: plausible, accepted
+    expect(s.pos).toEqual(km2);
+    s = step(s, store, now + 80_000); // 100 m/s from 2 km: held as pending
+    expect(s.pos).toEqual(km2);
+    expect(s.pending).toEqual(store);
+    s = step(s, store, now + 100_000); // agrees with pending: accepted
+    expect(s.pos).toEqual(store);
+    expect(s.posAtMs).toBe(now + 100_000);
+    expect(s.pending).toBeNull();
+  });
+
+  it("accepts two pings that agree 2 km away, not one", () => {
+    let s = step(start, store, now);
+    s = step(s, km2, now + 20_000);
+    expect(s.pos).toEqual(store);
+    s = step(s, at(0.018 + 0.002), now + 40_000); // ~220 m from the pending fix
+    expect(s.pos).toEqual(at(0.02));
+  });
+
+  it("drops a pending fix the next ping doesn't agree with", () => {
+    let s = step(start, store, now);
+    s = step(s, km2, now + 20_000);
+    s = step(s, at(-0.018), now + 40_000); // 2 km the other way: new pending
+    expect(s.pos).toEqual(store);
+    expect(s.pending).toEqual(at(-0.018));
+    s = step(s, at(0.0005), now + 60_000); // ~55 m from the accepted point
+    expect(s.pos).toEqual(at(0.0005));
+    expect(s.pending).toBeNull();
+  });
+
+  it("only agrees within PENDING_FIX_AGREE_M", () => {
+    const pending = km2;
+    const base = { prev: store, posAtMs: now - 20_000, pending, mocked: false, nowMs: now };
+    expect(distanceM(pending, at(0.018 + 0.0025))).toBeLessThanOrEqual(PENDING_FIX_AGREE_M);
+    expect(judgePing({ ...base, next: at(0.018 + 0.0025) })).toBe("accept");
+    expect(distanceM(pending, at(0.018 + 0.004))).toBeGreaterThan(PENDING_FIX_AGREE_M);
+    expect(judgePing({ ...base, next: at(0.018 + 0.004) })).toBe("pending");
+  });
+
+  it("never accepts a mocked ping", () => {
+    expect(judgePing({ prev: null, posAtMs: null, pending: null, next: store, mocked: true, nowMs: now })).toBe("reject");
+    expect(
+      judgePing({ prev: store, posAtMs: now - STALE_POSITION_MS - 1, pending: null, next: store, mocked: true, nowMs: now }),
+    ).toBe("reject");
+    expect(judgePing({ prev: store, posAtMs: now - 20_000, pending: km2, next: km2, mocked: true, nowMs: now })).toBe(
+      "reject",
+    );
+    let s = step(start, store, now);
+    s = step(s, km2, now + 20_000, true);
+    s = step(s, km2, now + 40_000, true);
+    expect(s).toEqual({ pos: store, posAtMs: now, pending: null });
+  });
+
+  it("frees a rider already stuck: a stale position takes the next real fix", () => {
+    const far = at(0.45); // ~50 km
+    const stuck = { prev: store, pending: null, next: far, mocked: false, nowMs: now };
+    expect(judgePing({ ...stuck, posAtMs: now - STALE_POSITION_MS - 1 })).toBe("accept");
+    expect(judgePing({ ...stuck, posAtMs: now - 60_000 })).toBe("pending");
+  });
+
+  /** A rider doc as riderPing leaves it. */
+  const riderDoc = (presence: Record<string, unknown>) =>
+    ({ get: (k: string) => (k === "presence" ? presence : undefined) }) as unknown as DocumentSnapshot;
+
+  it("freshPosition ignores a refreshed heartbeat while posAt is stale", () => {
+    const presence = {
+      ...store,
+      at: Timestamp.fromMillis(now - 10_000), // a refused fix just refreshed it
+      posAt: Timestamp.fromMillis(now - 5 * 60_000),
+    };
+    expect(freshPosition(riderDoc(presence), 3 * 60_000, now)).toBeNull();
+    expect(freshPosition(riderDoc({ ...presence, posAt: Timestamp.fromMillis(now - 60_000) }), 3 * 60_000, now)).toEqual(
+      store,
+    );
+    // Riders whose doc predates posAt: the heartbeat, as before.
+    expect(freshPosition(riderDoc({ ...store, at: Timestamp.fromMillis(now - 60_000) }), 3 * 60_000, now)).toEqual(store);
+  });
+
+  it("return pickups judge freshness by posAt too", () => {
+    const stale = { ...store, at: Timestamp.fromMillis(now - 10_000), posAt: Timestamp.fromMillis(now - 5 * 60_000) };
+    expect(returnPosition(riderDoc(stale), now)).toBeNull();
+    expect(returnPosition(riderDoc({ ...stale, posAt: Timestamp.fromMillis(now - 60_000) }), now)).toEqual(store);
+    expect(returnPosition(riderDoc({ ...store, at: Timestamp.fromMillis(now - 60_000) }), now)).toEqual(store);
+  });
+
+  it("dispatch judges freshness by posAt too", () => {
+    const presence = { ...store, at: Timestamp.fromMillis(now - 5_000), posAt: Timestamp.fromMillis(now - 600_000) };
+    expect(candidateFrom("r1", { presence }).pingAtMs).toBe(now - 600_000);
+    expect(candidateFrom("r1", { presence: { ...store, at: Timestamp.fromMillis(now - 5_000) } }).pingAtMs).toBe(
+      now - 5_000,
+    );
+  });
+});
+
+describe("riderArrived drop geofence (audit D-3)", () => {
+  const drop = store;
+  const first = { atCustomer: false, hasArrivedAt: false };
+
+  it("starts the door wait near the drop", () => {
+    expect(judgeArrival({ ...first, here: at(0.002), drop })).toEqual({ startWait: true, far: null });
+    expect(distanceM(at(0.0026), drop)).toBeLessThanOrEqual(DROP_GEOFENCE_M);
+  });
+
+  it("doesn't start it far away, and records how far", () => {
+    const here = at(0.009); // ~1 km
+    expect(judgeArrival({ ...first, here, drop })).toEqual({
+      startWait: false,
+      far: { distanceM: distanceM(here, drop) },
+    });
+  });
+
+  it("doesn't start it without a fresh position", () => {
+    expect(judgeArrival({ ...first, here: null, drop })).toEqual({ startWait: false, far: { distanceM: null } });
+  });
+
+  it("an address without a pin counts, flagged for ops", () => {
+    expect(judgeArrival({ ...first, here: null, drop: null })).toEqual({
+      startWait: true,
+      far: { distanceM: null, noCoords: true },
+    });
+  });
+
+  it("arrived far, then near: the near call starts the wait, once", () => {
+    const far = judgeArrival({ ...first, here: at(0.009), drop });
+    expect(far.startWait).toBe(false);
+    // riderStage is now at_customer, riderArrivedAt still unset.
+    expect(judgeArrival({ atCustomer: true, hasArrivedAt: false, here: at(0.001), drop }).startWait).toBe(true);
+    expect(judgeArrival({ atCustomer: true, hasArrivedAt: true, here: at(0.001), drop }).startWait).toBe(false);
+  });
+
+  it("without riderArrivedAt the full door wait remains (doorWaitLeftMs unchanged)", () => {
+    expect(doorWaitLeftMs(undefined, 10, now)).toBe(10 * 60_000);
+    expect(doorWaitLeftMs(Timestamp.fromMillis(now - 4 * 60_000), 10, now)).toBe(6 * 60_000);
   });
 });
