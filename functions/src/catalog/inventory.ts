@@ -3,7 +3,8 @@ import { HttpsError, onCall } from "firebase-functions/https";
 import { writeAudit } from "../shared/audit";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
-import { inventoryIdFor, isZyppiStore } from "../marketplace/model";
+import { SELLERS, inventoryIdFor, isZyppiStore } from "../marketplace/model";
+import { sellerInboxRow } from "../marketplace/seller_notify";
 import { PRODUCTS, type Variant } from "./model";
 import { availableFromCount } from "./reservations";
 
@@ -101,6 +102,13 @@ export async function adjustStock(
     const variantsOf = new Map(
       products.map((p) => [p.id, ((p.get("variants") as Variant[]) ?? []).map((v) => v.id)]),
     );
+    // Staff changes to a marketplace seller's stock, for that seller's inbox.
+    const sellerChanges = new Map<string, { label: string; after: number }[]>();
+    const labelOf = (productId: string, variantId: string) => {
+      const p = products.find((x) => x.id === productId);
+      const v = ((p?.get("variants") as Variant[] | undefined) ?? []).find((x) => x.id === variantId);
+      return [p?.get("name"), v?.label].filter((x) => typeof x === "string" && x).join(" ");
+    };
 
     items.forEach((it, i) => {
       if (!variantsOf.get(it.productId)?.includes(it.variantId)) {
@@ -114,6 +122,11 @@ export async function adjustStock(
       if (after < 0) throw new HttpsError("failed-precondition", "Stock can’t go below zero");
       if (after > MAX_QUANTITY) throw new HttpsError("invalid-argument", "Quantity too large");
       const sellerId = isZyppiStore(it.sellerId) ? null : it.sellerId!;
+      if (sellerId && !scope && after !== before) {
+        const list = sellerChanges.get(sellerId) ?? [];
+        list.push({ label: labelOf(it.productId, it.variantId), after });
+        sellerChanges.set(sellerId, list);
+      }
       tx.set(
         rows[i].ref,
         {
@@ -143,6 +156,13 @@ export async function adjustStock(
       });
     });
     if (scope || !("role" in actor)) return { updated: items.length };
+    // One row per seller whose stock staff actually changed (§2.6). No push.
+    for (const [sellerId, changes] of sellerChanges) {
+      tx.create(
+        db.collection(SELLERS).doc(sellerId).collection("inbox").doc(),
+        sellerInboxRow("stock_changed", stockChangedText(changes), "", { rows: String(changes.length) }),
+      );
+    }
     writeAudit(
       actor,
       {
@@ -155,6 +175,17 @@ export async function adjustStock(
     );
     return { updated: items.length };
   });
+}
+
+/** The seller inbox row when Zyppi staff change a seller's stock. */
+export function stockChangedText(changes: { label: string; after: number }[]) {
+  const one = changes.length === 1 ? changes[0] : null;
+  return {
+    title: "Stock updated by Zyppi",
+    body: one
+      ? `${one.label || "A product"}: stock is now ${one.after}. See it in Products.`
+      : `Zyppi updated the stock of ${changes.length} products. See them in Products.`,
+  };
 }
 
 /** Inventory → adjust / stock import. Request: {items: StockItem[], reason, note?}. */

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { type DocumentSnapshot, FieldValue } from "firebase-admin/firestore";
+import { type DocumentReference, type DocumentSnapshot, FieldValue } from "firebase-admin/firestore";
 import { type CallableRequest, HttpsError, onCall } from "firebase-functions/https";
 import { assertConsented } from "../legal/legal";
+import { FINISHES_JOB, type PartnerGate, requirePartnerAccess } from "../shared/app_version";
 import { writeAudit } from "../shared/audit";
 import { openPeriod, readPlan as readPlanTx } from "./periods";
 import { requireUid } from "../shared/callable";
@@ -295,10 +296,16 @@ export interface SellerCaller {
 /**
  * The caller as an approved seller's login (owner or staff). Reads
  * sellerUsers/{uid} rather than trusting the claim alone, so a removed
- * staff login stops working at once.
+ * staff login stops working at once. Partner maintenance and the minimum
+ * app version apply unless `gate.finishesJob` (shared/app_version.ts).
  */
-export async function requireSeller(request: CallableRequest, roles: readonly SellerRole[] = ["owner", "staff"]): Promise<SellerCaller> {
+export async function requireSeller(
+  request: CallableRequest,
+  roles: readonly SellerRole[] = ["owner", "staff"],
+  gate: PartnerGate = {},
+): Promise<SellerCaller> {
   const uid = requireUid(request, "partner");
+  await requirePartnerAccess(request, "seller", gate);
   const member = await db.collection(SELLER_USERS).doc(uid).get();
   if (!member.exists) throw new HttpsError("permission-denied", "NOT_A_SELLER");
   const sellerId = member.get("sellerId") as string;
@@ -317,11 +324,17 @@ export async function requireSeller(request: CallableRequest, roles: readonly Se
  * Zyppi's stores sells regardless. Request: {online}.
  */
 export const sellerSetOnline = onCall(async (request) => {
-  const me = await requireSeller(request);
+  // Going offline stops new work: allowed during maintenance and on old builds.
+  const me = await requireSeller(request, undefined, { finishesJob: request.data?.online !== true });
   const online = request.data?.online === true;
-  await me.seller.ref.update({ isOnline: online, onlineChangedAt: FieldValue.serverTimestamp(), onlineChangedBy: me.uid });
+  await setShopOnline(me.seller.ref, online, me.uid);
   return { online };
 });
+
+/** Seller Online / Offline switch, as the app sets it (also the upgrade sweep). */
+export async function setShopOnline(seller: DocumentReference, online: boolean, byUid: string): Promise<void> {
+  await seller.update({ isOnline: online, onlineChangedAt: FieldValue.serverTimestamp(), onlineChangedBy: byUid });
+}
 
 /**
  * The Auth user a shop owner / ops typed in: an email (seller logins now
@@ -375,7 +388,8 @@ export async function deleteLoginDevices(sellerId: string, uid: string): Promise
 
 /** Owner removes a staff login: claims removed, devices forgotten, sessions ended. Request: {uid}. */
 export const sellerRemoveStaff = onCall(async (request) => {
-  const me = await requireSeller(request, ["owner"]);
+  // Removing a login only takes access away: never gated.
+  const me = await requireSeller(request, ["owner"], FINISHES_JOB);
   const uid = typeof request.data?.uid === "string" ? request.data.uid : "";
   const ref = db.collection(SELLER_USERS).doc(uid);
   const member = await ref.get();

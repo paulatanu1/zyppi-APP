@@ -6,6 +6,7 @@ import { inventoryIdFor } from "../marketplace/model";
 import { requireSeller } from "../marketplace/sellers";
 import { PAYU_SECRETS } from "../payments/payu";
 import { writeAudit } from "../shared/audit";
+import { FINISHES_JOB } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { requireRole } from "../shared/roles";
 import { earningRef, payReturnRider, releaseReturnRider, returnIdOf } from "./dispatch";
@@ -20,7 +21,7 @@ import { closeIssueIfDone, sendToReview, settleReturn } from "./settle";
  * Request: {returnId, code, restock?: {[lineIndex]: "shelf" | "write_off"}}
  */
 export const storeReceiveReturn = onCall(async (request) => {
-  const me = await requireSeller(request);
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const returnId = returnIdOf(request.data?.returnId);
   const code = typeof request.data?.code === "string" ? request.data.code.trim() : "";
   if (!/^\d{4}$/.test(code)) throw new HttpsError("invalid-argument", "WRONG_CODE");

@@ -1,5 +1,6 @@
 import { type DocumentSnapshot, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/https";
+import { FINISHES_JOB } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { EARNINGS, istDayAndWeek } from "./earnings";
 import { RIDER_CONFIG_DOC, type SlotTemplate, istHhmm, istInstant, parseRiderConfig } from "./model";
@@ -88,7 +89,8 @@ export const riderBookSlot = onCall(async (request) => {
 
 /** Request: {date, start}. Allowed until `cancelHours` before the start. */
 export const riderCancelSlot = onCall(async (request) => {
-  const rider = await requireRider(request);
+  // Cancelling only takes work away: never gated.
+  const rider = await requireRider(request, FINISHES_JOB);
   const { date, start } = readInput(request.data);
   const areaId = (rider.get("serviceAreaId") as string) ?? "";
   return db.runTransaction(async (tx) => {

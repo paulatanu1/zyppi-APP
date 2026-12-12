@@ -103,6 +103,26 @@ describe("staff roles in firestore.rules", () => {
     );
   });
 
+  it("F1: config/appReleases is public to read and function-only to write", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "config/appReleases"), { rider: { latestVersionCode: 20 }, serverEnforce: { rider: false } });
+    });
+    await assertSucceeds(getDoc(doc(env.unauthenticatedContext().firestore(), "config/appReleases")));
+    await assertSucceeds(getDoc(doc(env.authenticatedContext("ravi").firestore(), "config/appReleases")));
+    const writers = [
+      env.unauthenticatedContext().firestore(),
+      env.authenticatedContext("ravi").firestore(),
+      env.authenticatedContext("shop1", { sellerId: "shop1", sellerRole: "owner" }).firestore(),
+      as({ role: "super_admin" }),
+      as({ admin: true }),
+    ];
+    for (const w of writers) {
+      await assertFails(setDoc(doc(w, "config/appReleases"), { serverEnforce: { rider: true } }));
+      await assertFails(updateDoc(doc(w, "config/appReleases"), { "serverEnforce.rider": true }));
+      await assertFails(deleteDoc(doc(w, "config/appReleases")));
+    }
+  });
+
   it("lets staff read the staff list; only super_admin reads the audit log", async () => {
     await assertSucceeds(getDoc(doc(as({ role: "support" }), "staff/u1")));
     await assertFails(getDoc(doc(env.authenticatedContext("alice").firestore(), "staff/u1")));

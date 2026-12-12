@@ -17,8 +17,12 @@ export interface Features {
   phoneOtp: boolean;
   /** Online payment methods through PayU. COD is always available. */
   payments: { upi: boolean; card: boolean };
-  /** Stops every new order and payment; the app shows `message`. */
-  maintenance: { enabled: boolean; message: string };
+  /**
+   * `enabled` stops every new order and payment; the app shows `message`.
+   * `partners` refuses seller / rider app callables with MAINTENANCE,
+   * except finishing held jobs (shared/app_version.ts).
+   */
+  maintenance: { enabled: boolean; message: string; partners: boolean };
   /** Service areas where ordering is paused ("store closed"). */
   closedAreaIds: string[];
   /** Oldest app version allowed (x.y.z); older apps must update. */
@@ -37,7 +41,7 @@ export const DEFAULT_FEATURES: Features = {
   supportBot: true,
   phoneOtp: true,
   payments: { upi: true, card: true },
-  maintenance: { enabled: false, message: "" },
+  maintenance: { enabled: false, message: "", partners: false },
   closedAreaIds: [],
   minAppVersion: null,
   minRiderAppVersion: null,
@@ -64,6 +68,7 @@ export function parseFeatures(raw: Record<string, unknown> | undefined): Feature
     maintenance: {
       enabled: bool(maintenance.enabled, false),
       message: typeof maintenance.message === "string" ? maintenance.message : "",
+      partners: bool(maintenance.partners, false),
     },
     closedAreaIds: Array.isArray(raw.closedAreaIds)
       ? raw.closedAreaIds.filter((x): x is string => typeof x === "string")
@@ -103,6 +108,7 @@ export function applyFeaturesPatch(current: Features, patch: unknown): Features 
         const v = asObject(value, key);
         for (const [k, x] of Object.entries(v)) {
           if (k === "enabled" && typeof x === "boolean") next.maintenance.enabled = x;
+          else if (k === "partners" && typeof x === "boolean") next.maintenance.partners = x;
           else if (k === "message" && typeof x === "string" && x.length <= MAX_MAINTENANCE_MESSAGE) {
             next.maintenance.message = x.trim();
           } else bad(`maintenance.${k}`);

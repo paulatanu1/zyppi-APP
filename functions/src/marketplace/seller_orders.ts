@@ -10,6 +10,7 @@ import { completePickup, event } from "../dispatch/delivery";
 import { MAX_CODE_ATTEMPTS } from "../dispatch/model";
 import { PICKUP_CODES, type PickupStop, sellerOnlyOrderReady } from "../dispatch/pickups";
 import { writeAudit } from "../shared/audit";
+import { FINISHES_JOB, versionCodeOf } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
 import { MARKETPLACE_CONFIG_DOC, SELLERS } from "./model";
@@ -50,7 +51,8 @@ export function myStops(pickups: Stops, sellerId: string): string[] {
 
 /** Request: {orderId}. Idempotent; an accepted order can't be cancelled by the seller. */
 export const sellerAcceptOrder = onCall(async (request) => {
-  const me = await requireSeller(request);
+  // Already routed to this shop: never gated (amendment (b)).
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
   const res = await db.runTransaction(async (tx) => {
     const order = await tx.get(ref);
@@ -88,7 +90,8 @@ export const SELLER_CANCEL_ACTOR: Actor = { uid: "system:seller", role: "ops", e
  * seller.
  */
 export const sellerRejectOrder = onCall({ secrets: PAYU_SECRETS }, async (request) => {
-  const me = await requireSeller(request);
+  // Already routed to this shop: never gated (amendment (b)).
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const orderId = orderIdOf(request.data?.orderId);
   const reason = request.data?.reason;
   if (!(SELLER_REJECT_REASONS as readonly unknown[]).includes(reason)) throw new HttpsError("invalid-argument", "Pick a reason");
@@ -135,7 +138,7 @@ export const sellerRejectOrder = onCall({ secrets: PAYU_SECRETS }, async (reques
  * Only before the rider has picked up.
  */
 export const sellerItemsMissing = onCall({ secrets: PAYU_SECRETS }, async (request) => {
-  const me = await requireSeller(request);
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const orderId = orderIdOf(request.data?.orderId);
   const raw = Array.isArray(request.data?.lines) ? (request.data.lines as unknown[]).slice(0, 50) : [];
   const keys = new Set<string>();
@@ -198,7 +201,7 @@ export const sellerItemsMissing = onCall({ secrets: PAYU_SECRETS }, async (reque
  * told, and dispatch set to "assign when packed" starts).
  */
 export const sellerMarkReady = onCall(async (request) => {
-  const me = await requireSeller(request);
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
   const res = await db.runTransaction(async (tx) => {
     const order = await tx.get(ref);
@@ -230,7 +233,7 @@ export const sellerMarkReady = onCall(async (request) => {
  * the items. Five wrong codes lock the stop (ops can still force it).
  */
 export const storeConfirmPickup = onCall(async (request) => {
-  const me = await requireSeller(request);
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const code = typeof request.data?.code === "string" ? request.data.code.trim() : "";
   if (!/^\d{4}$/.test(code)) throw new HttpsError("invalid-argument", "WRONG_CODE");
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
@@ -281,7 +284,7 @@ export function reportIssueAllowed(order: Record<string, unknown>, sellerId: str
  * once per order: the first report marks sellerIssues.{sellerId}.reported.
  */
 export const sellerReportIssue = onCall(async (request) => {
-  const me = await requireSeller(request);
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   rateLimit("sellerReportIssue", me.uid);
   const note = typeof request.data?.note === "string" ? request.data.note.trim().slice(0, 300) : "";
   if (note.length < 3) throw new HttpsError("invalid-argument", "Say what's wrong");
@@ -323,9 +326,13 @@ export function devicesToEvict<T extends { id: string; at: { toMillis(): number 
   return [...docs].sort((a, b) => ms(b) - ms(a) || a.id.localeCompare(b.id)).slice(keep);
 }
 
-/** Request: {token, platform?}. One doc per device, keyed by a hash of the FCM token. */
+/**
+ * Request: {token, platform?, _vc?}. One doc per device, keyed by a hash of
+ * the FCM token. `appVersionCode` (the build, from `_vc`) is the version
+ * census for website releases (null from builds before Batch 6S).
+ */
 export const sellerRegisterDevice = onCall(async (request) => {
-  const me = await requireSeller(request);
+  const me = await requireSeller(request, undefined, FINISHES_JOB);
   const token = typeof request.data?.token === "string" ? request.data.token.trim() : "";
   if (token.length < 20 || token.length > 4096) throw new HttpsError("invalid-argument", "Invalid token");
   const id = createHash("sha256").update(token).digest("hex").slice(0, 40);
@@ -333,6 +340,7 @@ export const sellerRegisterDevice = onCall(async (request) => {
     token,
     uid: me.uid,
     platform: typeof request.data?.platform === "string" ? request.data.platform.slice(0, 20) : null,
+    appVersionCode: versionCodeOf(request.data),
     at: FieldValue.serverTimestamp(),
   });
   // Keep the newest few devices of this login (reinstalls leave old tokens).

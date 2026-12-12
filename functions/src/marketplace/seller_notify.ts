@@ -39,6 +39,32 @@ const TEXT: Record<SellerEvent, { title: string; body: string }> = {
   return_arrived: { title: "Rider here with a return", body: "Check the items and enter the rider's return code to receive them." },
 };
 
+/** How long a seller inbox row stays (Firestore TTL on `expireAt`). */
+export const SELLER_INBOX_KEEP_DAYS = 90;
+
+/**
+ * One sellers/{id}/inbox row: the shape the seller app reads
+ * (inbox_screen.dart InboxEntry: kind, orderId, title, body, read, at).
+ * An unknown kind shows the server's title and body.
+ */
+export function sellerInboxRow(
+  kind: string,
+  text: { title: string; body: string },
+  orderId = "",
+  extra: Record<string, string> = {},
+  nowMs = Date.now(),
+) {
+  return {
+    kind,
+    orderId,
+    ...text,
+    ...extra,
+    read: false,
+    at: FieldValue.serverTimestamp(),
+    expireAt: expireAt(nowMs, SELLER_INBOX_KEEP_DAYS),
+  };
+}
+
 /** A multicast takes at most 500 tokens (FCM limit). */
 export const MAX_MULTICAST = 500;
 
@@ -73,15 +99,7 @@ export async function notifySeller(
     const seller = db.collection(SELLERS).doc(sellerId);
     const [devices] = await Promise.all([
       seller.collection("devices").get(),
-      seller.collection("inbox").add({
-        kind,
-        orderId,
-        ...TEXT[kind],
-        ...extra,
-        read: false,
-        at: FieldValue.serverTimestamp(),
-        expireAt: expireAt(Date.now(), 90),
-      }),
+      seller.collection("inbox").add(sellerInboxRow(kind, TEXT[kind], orderId, extra)),
     ]);
     const targets = deviceTargets(devices.docs);
     if (!targets.length) return;
