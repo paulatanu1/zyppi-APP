@@ -346,7 +346,17 @@ export const sellerAddStaff = onCall(async (request) => {
   return { uid: user.uid };
 });
 
-/** Owner removes a staff login: claims removed and sessions ended. Request: {uid}. */
+/**
+ * A login left its shop: forget its devices so the shop's pushes (new
+ * orders, customer details) stop reaching that phone. Other logins'
+ * devices stay.
+ */
+export async function deleteLoginDevices(sellerId: string, uid: string): Promise<void> {
+  const devices = await db.collection(SELLERS).doc(sellerId).collection("devices").where("uid", "==", uid).get();
+  await Promise.all(devices.docs.map((d) => d.ref.delete()));
+}
+
+/** Owner removes a staff login: claims removed, devices forgotten, sessions ended. Request: {uid}. */
 export const sellerRemoveStaff = onCall(async (request) => {
   const me = await requireSeller(request, ["owner"]);
   const uid = typeof request.data?.uid === "string" ? request.data.uid : "";
@@ -356,6 +366,7 @@ export const sellerRemoveStaff = onCall(async (request) => {
     throw new HttpsError("not-found", "Not a staff login of your shop");
   }
   await ref.delete();
+  await deleteLoginDevices(me.sellerId, uid);
   const user = await auth.getUser(uid).catch(() => null);
   if (user) {
     const claims: Record<string, unknown> = { ...(user.customClaims ?? {}) };
@@ -390,6 +401,7 @@ export const adminSetZyppiStoreStaff = onCall(async (request) => {
   } else {
     if (!existing.exists || existing.get("sellerId") !== "zyppi") throw new HttpsError("not-found", "Not dark-store staff");
     await ref.delete();
+    await deleteLoginDevices("zyppi", user.uid);
     const claims: Record<string, unknown> = { ...(user.customClaims ?? {}) };
     delete claims.sellerId;
     delete claims.sellerRole;

@@ -13,13 +13,14 @@ import { writeAudit } from "../shared/audit";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
 import { MARKETPLACE_CONFIG_DOC, SELLERS } from "./model";
-import { notifySeller } from "./seller_notify";
+import { notifySeller, stopSellerRing } from "./seller_notify";
 import { requireSeller } from "./sellers";
 import { updateOrderStatus } from "../admin/orders";
 import { PAYU_SECRETS } from "../payments/payu";
 import { logger } from "firebase-functions";
 import { marketplaceConfigFrom } from "./ranking";
 import { WHOLE_ORDER, dropSellers, lineKey } from "../orders/partial_cancel";
+import { rateLimit } from "../shared/rate_limit";
 
 /**
  * A marketplace seller's side of an order (docs/MARKETPLACE.md → Seller
@@ -262,12 +263,25 @@ export const storeConfirmPickup = onCall(async (request) => {
 });
 
 /**
+ * A shop may report an item problem only while packing: its own status is
+ * accepted or ready and the order is still open. Pure, for the tests.
+ */
+export function reportIssueAllowed(order: Record<string, unknown>, sellerId: string): boolean {
+  const mine = ((order.sellerStatus ?? {}) as Record<string, string>)[sellerId];
+  if (mine !== "accepted" && mine !== "ready") return false;
+  return order.status !== "cancelled" && order.status !== "delivered";
+}
+
+/**
  * Request: {orderId, note}. An accepted item turned out missing / damaged:
  * the seller can't cancel, so ops sees the issue on the Dispatch board and
- * substitutes or part-refunds (opsAlerts.sellerIssue).
+ * substitutes or part-refunds (opsAlerts.sellerIssue). Only while packing
+ * (NOT_PACKING otherwise), 5 a minute per login, and stats.itemIssues counts
+ * once per order: the first report marks sellerIssues.{sellerId}.reported.
  */
 export const sellerReportIssue = onCall(async (request) => {
   const me = await requireSeller(request);
+  rateLimit("sellerReportIssue", me.uid);
   const note = typeof request.data?.note === "string" ? request.data.note.trim().slice(0, 300) : "";
   if (note.length < 3) throw new HttpsError("invalid-argument", "Say what's wrong");
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
@@ -276,16 +290,37 @@ export const sellerReportIssue = onCall(async (request) => {
     if (!order.exists || !(me.sellerId in ((order.get("sellerStatus") ?? {}) as object))) {
       throw new HttpsError("permission-denied", "NOT_YOUR_ORDER");
     }
+    if (!reportIssueAllowed(order.data()!, me.sellerId)) throw new HttpsError("failed-precondition", "NOT_PACKING");
+    const prev = ((order.get("sellerIssues") ?? {}) as Record<string, { reported?: unknown } | undefined>)[me.sellerId];
+    const firstReport = prev?.reported !== true;
     tx.update(ref, {
-      [`sellerIssues.${me.sellerId}`]: { note, at: FieldValue.serverTimestamp(), by: me.uid },
+      [`sellerIssues.${me.sellerId}`]: { note, at: FieldValue.serverTimestamp(), by: me.uid, reported: true },
       // Ops alert (admin Dispatch board). Not dispatch.state: that would stop
       // the rider assignment.
       "opsAlerts.sellerIssue": FieldValue.serverTimestamp(),
     });
-    tx.set(db.collection(SELLERS).doc(me.sellerId), { stats: { itemIssues: FieldValue.increment(1) } }, { merge: true });
+    if (firstReport) {
+      tx.set(db.collection(SELLERS).doc(me.sellerId), { stats: { itemIssues: FieldValue.increment(1) } }, { merge: true });
+    }
     return { ok: true };
   });
 });
+
+/** Device tokens kept per login; older ones are forgotten (FCM multicast cap, M-10). */
+export const MAX_DEVICES_PER_LOGIN = 10;
+
+/**
+ * The device docs to delete so only the newest `keep` remain. Sorted by
+ * `at` in memory (no index); a doc without `at` counts as oldest. Pure.
+ */
+export function devicesToEvict<T extends { id: string; at: { toMillis(): number } | null | undefined }>(
+  docs: readonly T[],
+  keep = MAX_DEVICES_PER_LOGIN,
+): T[] {
+  if (docs.length <= keep) return [];
+  const ms = (d: T) => d.at?.toMillis() ?? 0;
+  return [...docs].sort((a, b) => ms(b) - ms(a) || a.id.localeCompare(b.id)).slice(keep);
+}
 
 /** Request: {token, platform?}. One doc per device, keyed by a hash of the FCM token. */
 export const sellerRegisterDevice = onCall(async (request) => {
@@ -299,6 +334,10 @@ export const sellerRegisterDevice = onCall(async (request) => {
     platform: typeof request.data?.platform === "string" ? request.data.platform.slice(0, 20) : null,
     at: FieldValue.serverTimestamp(),
   });
+  // Keep the newest few devices of this login (reinstalls leave old tokens).
+  const mine = await db.collection(SELLERS).doc(me.sellerId).collection("devices").where("uid", "==", me.uid).get();
+  const evict = devicesToEvict(mine.docs.map((d) => ({ id: d.id, ref: d.ref, at: d.get("at") as Timestamp | null | undefined })));
+  await Promise.all(evict.map((d) => d.ref.delete()));
   return { ok: true };
 });
 
@@ -374,8 +413,25 @@ export function sellerOrderView(
 }
 
 /**
+ * This shop's part of the order stopped waiting (accepted on some phone,
+ * rejected, expired, dropped) while the order itself isn't cancelled (that
+ * sends "cancelled"). Its other phones must stop ringing. Pure.
+ */
+export function leftPending(
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  sellerId: string,
+): boolean {
+  if (!before || !after) return false;
+  const was = ((before.sellerStatus ?? {}) as Record<string, string>)[sellerId];
+  const now = ((after.sellerStatus ?? {}) as Record<string, string>)[sellerId];
+  return was === "pending" && now !== "pending" && after.status !== "cancelled";
+}
+
+/**
  * Keeps sellers/{id}/orders/{orderId} in step with the order and tells the
- * seller about new and cancelled orders.
+ * seller about new and cancelled orders (and stops the ring when the order
+ * no longer waits for them).
  */
 export const onOrderForSellers = onDocumentWritten(`${ORDERS}/{orderId}`, async (e) => {
   const before = e.data?.before?.data();
@@ -417,6 +473,7 @@ export const onOrderForSellers = onDocumentWritten(`${ORDERS}/{orderId}`, async 
       if (before?.status !== "cancelled" && after.status === "cancelled" && acceptsHere) {
         await notifySeller(sellerId, orderId, "cancelled");
       }
+      if (leftPending(before, after, sellerId)) await stopSellerRing(sellerId, orderId);
     }),
   );
 });

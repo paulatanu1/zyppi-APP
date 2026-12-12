@@ -232,8 +232,11 @@ export async function dropSellers(
         if (left.length !== items.length) update[`pickups.${id}.items`] = left;
       }
     }
+    const prevIssues = (d.sellerIssues ?? {}) as Record<string, { reported?: unknown } | undefined>;
     for (const id of sellerIds) {
-      update[`sellerIssues.${id}`] = { note: opts.reason.slice(0, 300), at: now, by: opts.issueBy };
+      // Keep the shop's own "reported" mark (sellerReportIssue counts once per order).
+      const reported = prevIssues[id]?.reported === true ? { reported: true } : {};
+      update[`sellerIssues.${id}`] = { note: opts.reason.slice(0, 300), at: now, by: opts.issueBy, ...reported };
       if (!gone.includes(id)) {
         // Some of their lines are left: they still pack the rest.
         tx.set(db.collection(SELLERS).doc(id), { stats: { itemsMissing: FieldValue.increment(1) } }, { merge: true });

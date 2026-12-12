@@ -29,6 +29,7 @@ export const LIMITS = {
   rateSellers: 10,
   logSearch: 60,
   sellerLookupBarcode: 20,
+  sellerReportIssue: 5,
   rateOrder: 10,
   listCoupons: 30,
   joinAreaWaitlist: 5,
