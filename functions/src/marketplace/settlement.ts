@@ -12,6 +12,7 @@ import { EVENTS, EVENT_MARKER_TTL_MS, STATS } from "../stats/model";
 import { PERIODS, openPeriod, readPlan } from "./periods";
 import { notifySeller } from "./seller_notify";
 import { requireSeller } from "./sellers";
+import { lineAmounts, opsRef, sellerTotalsOf } from "../orders/ops";
 import {
   type Period,
   type SettlementConfig,
@@ -49,21 +50,36 @@ async function config(tx?: Transaction): Promise<SettlementConfig> {
 // Retried on failure (audit DA-03): credits and reversals have
 // deterministic ids, and the cancel count has an event marker, so a retry
 // applies nothing twice. repairSellerCredits is the daily safety net.
-export const onOrderSettleSellers = onDocumentWritten({ document: "orders/{orderId}", retry: true }, async (e) => {
-  const before = e.data?.before?.data();
-  const after = e.data?.after?.data();
+export const onOrderSettleSellers = onDocumentWritten({ document: "orders/{orderId}", retry: true }, async (e) =>
+  settleOrderSellers(e.params.orderId, e.data?.before?.data(), e.data?.after?.data(), e.id),
+);
+
+/**
+ * onOrderSettleSellers' work. Seller totals come from orders/{id}/private/ops
+ * (Batch 3), read only when the order becomes delivered or cancelled; an
+ * order without it (from before) uses its own `sellerTotals`.
+ */
+export async function settleOrderSellers(
+  orderId: string,
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  eventId: string,
+): Promise<void> {
   if (!after) return;
   const delivered = after.status === "delivered" && before?.status !== "delivered";
   const cancelled = after.status === "cancelled" && before?.status !== "cancelled";
   if (!delivered && !cancelled) return;
-  const totals = (after.sellerTotals ?? {}) as Record<string, { itemTotalPaise?: number; payoutPaise?: number }>;
+  // No outside seller on it (sellerIds is set at checkout; an own-stock
+  // order has [] and sellerTotals {}): nothing to read (QA D6).
+  if (Array.isArray(after.sellerIds) && after.sellerIds.length === 0) return;
+  const ops = await opsRef(orderId).get();
+  const totals = sellerTotalsOf(after, ops.data());
   const issues = (after.sellerIssues ?? {}) as Record<string, unknown>;
-  const orderId = e.params.orderId;
   for (const sellerId of Object.keys(totals)) {
     if (delivered) await creditSeller(sellerId, orderId, totals[sellerId]);
-    else await reverseSeller(sellerId, orderId, !!issues[sellerId], e.id);
+    else await reverseSeller(sellerId, orderId, !!issues[sellerId], eventId);
   }
-});
+}
 
 export async function creditSeller(sellerId: string, orderId: string, totals: { itemTotalPaise?: number; payoutPaise?: number }) {
   const seller = db.collection(SELLERS).doc(sellerId);
@@ -377,7 +393,10 @@ export async function returnSellerItem(actor: Actor, data: Record<string, unknow
     const [cfg, s, c] = [await config(tx), await tx.get(seller), await tx.get(credit)];
     let debitPaise = 0;
     if (atFault && s.exists && c.exists && c.get("status") !== "reversed") {
-      const d = returnDebit(line, quantity, !!s.get("gstin"), cfg);
+      // The line's payout per unit: private/ops by line key (Batch 3), else the item's own.
+      const ops = await tx.get(opsRef(orderRef));
+      const { payoutPaise } = lineAmounts(line as Record<string, unknown>, ops.data());
+      const d = returnDebit({ ...line, payoutPaise }, quantity, !!s.get("gstin"), cfg);
       debitPaise = d.netPaise;
       const { day, week } = istDayAndWeek(new Date());
       tx.create(seller.collection(EARNINGS).doc(`${orderId}_return_${index}_${returned + quantity}`), {
@@ -454,8 +473,10 @@ export async function repairSellerCredits(nowMs = Date.now()): Promise<number> {
       .limit(500);
     if (cursor) q = q.startAfter(cursor);
     const page = await q.get();
-    for (const order of page.docs) {
-      const totals = (order.get("sellerTotals") ?? {}) as Record<string, { itemTotalPaise?: number; payoutPaise?: number }>;
+    // Seller totals: private/ops (Batch 3), one getAll per page; else the order's own.
+    const opsDocs = page.empty ? [] : await db.getAll(...page.docs.map((o) => opsRef(o.ref)));
+    for (const [n, order] of page.docs.entries()) {
+      const totals = sellerTotalsOf(order.data(), opsDocs[n]?.data());
       const sellerIds = Object.keys(totals);
       if (!sellerIds.length) continue;
       const rows = await db.getAll(

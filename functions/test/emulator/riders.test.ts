@@ -57,7 +57,7 @@ describe("rider application", () => {
     await saveApplication("u1", "+919800099999", { ...application("u1"), submit: true }, now);
     const r = (await db.doc("riders/u1").get()).data()!;
     expect(r).toMatchObject({ status: "submitted", phone: "+919800099999", codBalancePaise: 0 });
-    expect(r.payout).toEqual({ method: "bank", upiId: null, accountLast4: "9012", ifsc: "SBIN0001234" });
+    expect(r.payout).toEqual({ method: "bank", upiId: null, upiMasked: null, accountLast4: "9012", ifsc: "SBIN0001234" });
     expect((await db.doc("riders/u1/private/payout").get()).get("accountNumber")).toBe("123456789012");
     await expect(saveApplication("u1", null, application("u1"), now)).rejects.toThrow("being reviewed");
   });

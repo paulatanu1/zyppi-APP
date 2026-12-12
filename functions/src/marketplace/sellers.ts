@@ -15,7 +15,11 @@ import {
   type SellerRole,
   type SellerStatus,
   SELLER_STORE_CODES,
+  SELLER_OWNER_DOC,
+  SELLER_PAYOUT_DOC,
   assertNoProblems,
+  keepStoredOwnerFields,
+  ownerPrivateOf,
   fssaiMissing,
   newStoreCode,
   payoutSummary,
@@ -28,7 +32,9 @@ import {
 /**
  * Seller app → registration: saves the application (draft) or submits it
  * for review. The seller doc is keyed by the owner's uid. Bank / UPI goes
- * to sellers/{id}/private/payout (owner + finance only).
+ * to sellers/{id}/private/payout (owner + finance only); PAN, Aadhaar
+ * last 4, email and docs to sellers/{id}/private/owner (owner, ops and
+ * finance; Batch 3). R1 still copies them onto the main doc too.
  * Exported for the emulator tests.
  */
 export async function saveSellerApplication(
@@ -38,7 +44,16 @@ export async function saveSellerApplication(
   now = new Date(),
 ): Promise<{ status: SellerStatus }> {
   const submit = raw.submit === true;
-  const app = readSellerApplication(raw, uid);
+  const ref = db.collection(SELLERS).doc(uid);
+  const ownerRef = ref.collection("private").doc(SELLER_OWNER_DOC);
+  const payoutRef = ref.collection("private").doc(SELLER_PAYOUT_DOC);
+  // Blank PAN / docs / payout from an older app keep what is stored (D5).
+  const [mainSnap, ownerSnap, payoutSnap] = await db.getAll(ref, ownerRef, payoutRef);
+  const { app, payoutFromRequest } = keepStoredOwnerFields(readSellerApplication(raw, uid), {
+    main: mainSnap.data(),
+    owner: ownerSnap.data(),
+    payout: payoutSnap.data(),
+  });
   // A phone verified by OTP wins over a typed one.
   if (tokenPhone) app.phone = tokenPhone;
   assertNoProblems(sellerApplicationProblems(app, submit, now));
@@ -64,7 +79,6 @@ export async function saveSellerApplication(
   // The seller agreement + privacy policy (once published; legal/legal.ts).
   if (submit) await assertConsented("seller", uid);
 
-  const ref = db.collection(SELLERS).doc(uid);
   return db.runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const current = (snap.get("status") as SellerStatus | undefined) ?? null;
@@ -89,6 +103,8 @@ export async function saveSellerApplication(
     tx.set(
       ref,
       {
+        // R1 dual-write: pan, aadhaarLast4, email and docs stay on the main
+        // doc until every seller app reads private/owner (R2 drops them).
         ...rest,
         ownerUid: uid,
         storeCode,
@@ -113,7 +129,8 @@ export async function saveSellerApplication(
       },
       { merge: true },
     );
-    if (payout) tx.set(ref.collection("private").doc("payout"), { ...payout, updatedAt: FieldValue.serverTimestamp() });
+    if (payout && payoutFromRequest) tx.set(payoutRef, { ...payout, updatedAt: FieldValue.serverTimestamp() });
+    tx.set(ownerRef, { ...ownerPrivateOf(app), updatedAt: FieldValue.serverTimestamp() }, { merge: true });
     if (submit) {
       tx.create(ref.collection("events").doc(), { type: "submitted", at: FieldValue.serverTimestamp(), by: uid, note: null });
     }

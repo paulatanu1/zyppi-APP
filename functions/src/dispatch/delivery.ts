@@ -24,6 +24,7 @@ import { CUSTOMER_FAULT_REASONS, recordFailedDelivery } from "../admin/customers
 import { logger } from "firebase-functions";
 import { PAYU_SECRETS } from "../payments/payu";
 import type { Actor } from "../shared/roles";
+import { type OpsData, opsRef, stopPoint } from "../orders/ops";
 
 /**
  * The rider's steps on their active order:
@@ -131,7 +132,9 @@ export const riderReachedStore = onCall(async (request) => {
     if (stop?.otpRequired) {
       const here = freshPosition(r, POSITION_MAX_AGE_MS);
       if (!here) throw new HttpsError("failed-precondition", "LOCATION_NEEDED");
-      const shop = isPoint({ lat: stop.lat, lng: stop.lng }) ? { lat: stop.lat as number, lng: stop.lng as number } : null;
+      // The shop's position: private/ops (Batch 3), else the stop's own (older orders).
+      const ops = await tx.get(opsRef(order.ref));
+      const shop = stopPoint(storeId, stop, ops.data());
       if (shop && distanceM(here, shop) > STORE_GEOFENCE_M) {
         throw new HttpsError("failed-precondition", "NOT_AT_STORE", { distanceM: Math.round(distanceM(here, shop)) });
       }
@@ -435,6 +438,9 @@ export const riderReturnedToStore = onCall({ secrets: PAYU_SECRETS }, async (req
   const rider = await requireRider(request);
   const orderId = orderIdOf(request.data?.orderId);
   let customerId = null as string | null; // set in the guard (inside the transaction)
+  // Stop positions (Batch 3: private/ops) never change after checkout, so
+  // they're read before the cancel's transaction (its guard is synchronous).
+  const ops = (await opsRef(orderId).get()).data();
   const result = await updateOrderStatus(
     FAILED_DELIVERY_ACTOR,
     { orderId, status: "cancelled", reason: "Delivery failed: returned to store" },
@@ -445,7 +451,7 @@ export const riderReturnedToStore = onCall({ secrets: PAYU_SECRETS }, async (req
       if (d.riderStage !== "returning") throw new HttpsError("failed-precondition", "WRONG_STEP");
       const here = freshPosition(rider, POSITION_MAX_AGE_MS);
       if (!here) throw new HttpsError("failed-precondition", "LOCATION_NEEDED");
-      if (!nearAnyStore(d, here)) throw new HttpsError("failed-precondition", "NOT_AT_STORE");
+      if (!nearAnyStore(d, here, ops)) throw new HttpsError("failed-precondition", "NOT_AT_STORE");
       // Only failures that were the customer's doing count (audit C-4).
       const reason = (d.cannotDeliver as { reason?: string } | undefined)?.reason;
       customerId = typeof d.userId === "string" && CUSTOMER_FAULT_REASONS.includes(reason ?? "") ? d.userId : null;
@@ -464,11 +470,15 @@ export const riderReturnedToStore = onCall({ secrets: PAYU_SECRETS }, async (req
   return result;
 });
 
-/** True when `here` is within the geofence of one of the order's pickup stops (or it has no known store positions). */
-export function nearAnyStore(order: Record<string, unknown>, here: Point): boolean {
+/**
+ * True when `here` is within the geofence of one of the order's pickup
+ * stops (or it has no known store positions). Positions come from `ops`
+ * (orders/{id}/private/ops, Batch 3) first, else the stops' own fields.
+ */
+export function nearAnyStore(order: Record<string, unknown>, here: Point, ops: OpsData = null): boolean {
   const pickups = (order.pickups ?? {}) as Stops;
-  const shops = Object.values(pickups)
-    .map((p) => ({ lat: p?.lat, lng: p?.lng }))
-    .filter((p): p is Point => isPoint(p));
+  const shops = Object.entries(pickups)
+    .map(([id, p]) => stopPoint(id, p, ops))
+    .filter((p): p is Point => !!p && isPoint(p));
   return !shops.length || shops.some((shop) => distanceM(here, shop) <= STORE_GEOFENCE_M);
 }

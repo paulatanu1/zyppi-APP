@@ -11,6 +11,7 @@ import {
   parseRiderConfig,
 } from "./model";
 import { type PickupStop, routeDistanceM } from "./pickups";
+import { type OpsData, opsRef, stopPoint } from "../orders/ops";
 
 export const EARNINGS = "earnings";
 
@@ -23,11 +24,20 @@ export function istDayAndWeek(at: Date): { day: string; week: string } {
   return { day, week };
 }
 
-/** An order's pickup stops in route order (none on older orders). */
-export function orderStops(order: Record<string, unknown>): (Partial<PickupStop> & { storeId: string })[] {
+/**
+ * An order's pickup stops in route order (none on older orders), with each
+ * stop's position from `ops` (orders/{id}/private/ops, Batch 3) first, else
+ * the stop's own fields.
+ */
+export function orderStops(order: Record<string, unknown>, ops: OpsData = null): (Partial<PickupStop> & { storeId: string })[] {
   const pickups = (order.pickups ?? {}) as Record<string, Partial<PickupStop>>;
   const ids = Array.isArray(order.pickupOrder) ? (order.pickupOrder as string[]) : [];
-  return ids.filter((id) => pickups[id]).map((id) => ({ ...pickups[id], storeId: id }));
+  return ids
+    .filter((id) => pickups[id])
+    .map((id) => {
+      const p = stopPoint(id, pickups[id], ops);
+      return { ...pickups[id], lat: p?.lat ?? null, lng: p?.lng ?? null, storeId: id };
+    });
 }
 
 /** Where an order was picked up: its first store, else its area's centre. */
@@ -53,13 +63,17 @@ export async function pickupPoint(tx: Transaction, order: Record<string, unknown
 export async function tripPay(
   tx: Transaction,
   order: Record<string, unknown>,
+  orderRef: DocumentReference,
 ): Promise<{ pay: OrderEarning; config: RiderConfig }> {
   const configSnap = await tx.get(db.doc(RIDER_CONFIG_DOC));
   const config = parseRiderConfig(configSnap.data());
   const address = order.address as Partial<Point> | null | undefined;
   const to = address && isPoint({ lat: address.lat, lng: address.lng }) ? (address as Point) : null;
   // Marketplace orders: the whole route (every pickup stop → customer).
-  const stops = orderStops(order);
+  // Stop positions: private/ops (Batch 3), read only for orders with stops.
+  const hasStops = Array.isArray(order.pickupOrder) && order.pickupOrder.length > 0;
+  const ops = hasStops ? (await tx.get(opsRef(orderRef))).data() : null;
+  const stops = orderStops(order, ops);
   let straight = 0;
   if (stops.length) {
     straight = routeDistanceM(stops, to);
@@ -101,7 +115,7 @@ export async function prepareCancelledTrip(
 ): Promise<(() => number) | null> {
   if (!goodsLeftStore(order)) return null;
   const riderRef = db.collection("riders").doc(riderId);
-  const [{ pay, config }, row] = await Promise.all([tripPay(tx, order), tx.get(riderRef.collection(EARNINGS).doc(`${orderRef.id}_trip`))]);
+  const [{ pay, config }, row] = await Promise.all([tripPay(tx, order, orderRef), tx.get(riderRef.collection(EARNINGS).doc(`${orderRef.id}_trip`))]);
   if (row.exists) return null;
   const amount = cancelledTripPaise(pay.totalPaise, config.cancelledTripPercent);
   if (amount <= 0) return null;
@@ -140,7 +154,7 @@ export async function deliveryEarning(
   order: Record<string, unknown>,
   rider: DocumentSnapshot,
 ): Promise<Record<string, unknown>> {
-  const { pay } = await tripPay(tx, order);
+  const { pay } = await tripPay(tx, order, orderRef);
   const now = new Date();
   const tip = Math.max(0, Math.round((order.tipPaise as number | undefined) ?? 0));
   const { day, week } = istDayAndWeek(now);
