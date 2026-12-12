@@ -4,7 +4,7 @@ import { deleteStorageFolder, dropFieldsExcept, OPEN_ORDER_STATUSES, retireLogin
 import { auth, db } from "../shared/firebase";
 import { requireUid } from "../shared/callable";
 import { SELLER_STORE_CODES, SELLER_USERS, SELLERS, ZYPPI_SELLER_ID } from "./model";
-import { sellerStoreId } from "./sellers";
+import { deleteLoginDevices, sellerStoreId } from "./sellers";
 
 const PAYOUTS = "payouts";
 const SELLER_CLAIMS = ["sellerId", "sellerRole"];
@@ -172,10 +172,7 @@ async function closeShop(sellerId: string, ownerUid: string) {
 /** A staff login leaves its shop: membership, its devices, claims. */
 async function removeLogin(uid: string, sellerId: string | null) {
   await db.collection(SELLER_USERS).doc(uid).delete();
-  if (sellerId) {
-    const devices = await db.collection(SELLERS).doc(sellerId).collection("devices").where("uid", "==", uid).get();
-    await Promise.all(devices.docs.map((d) => d.ref.delete()));
-  }
+  if (sellerId) await deleteLoginDevices(sellerId, uid);
 }
 
 async function stripSellerClaims(uid: string) {

@@ -1,4 +1,4 @@
-import { FieldValue } from "firebase-admin/firestore";
+import { type DocumentReference, FieldValue, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import { expireAt } from "../notifications/inbox";
 import { db, messaging } from "../shared/firebase";
 import { SELLERS } from "./model";
@@ -39,6 +39,29 @@ const TEXT: Record<SellerEvent, { title: string; body: string }> = {
   return_arrived: { title: "Rider here with a return", body: "Check the items and enter the rider's return code to receive them." },
 };
 
+/** A multicast takes at most 500 tokens (FCM limit). */
+export const MAX_MULTICAST = 500;
+
+type Target = { ref: DocumentReference; token: string };
+
+function deviceTargets(docs: QueryDocumentSnapshot[]): Target[] {
+  return docs
+    .flatMap((d) => {
+      const token = d.get("token");
+      return typeof token === "string" && token ? [{ ref: d.ref, token }] : [];
+    })
+    .slice(0, MAX_MULTICAST);
+}
+
+/** Forget tokens of uninstalled apps. */
+async function forgetDeadTokens(targets: Target[], responses: { error?: { code?: string } }[]): Promise<void> {
+  await Promise.all(
+    responses.map((r, i) =>
+      r.error?.code?.includes("registration-token") ? targets[i].ref.delete() : Promise.resolve(),
+    ),
+  );
+}
+
 export async function notifySeller(
   sellerId: string,
   orderId: string,
@@ -60,10 +83,7 @@ export async function notifySeller(
         expireAt: expireAt(Date.now(), 90),
       }),
     ]);
-    const targets = devices.docs.flatMap((d) => {
-      const token = d.get("token");
-      return typeof token === "string" && token ? [{ ref: d.ref, token }] : [];
-    });
+    const targets = deviceTargets(devices.docs);
     if (!targets.length) return;
     const ringing = kind === "new_order" || kind === "escalate";
     const res = await messaging.sendEachForMulticast({
@@ -73,13 +93,31 @@ export async function notifySeller(
         ? { priority: "high", ttl: 10 * 60_000 }
         : { priority: "high", notification: { ...TEXT[kind], channelId: "orders" } },
     });
-    // Forget tokens of uninstalled apps.
-    await Promise.all(
-      res.responses.map((r, i) =>
-        r.error?.code?.includes("registration-token") ? targets[i].ref.delete() : Promise.resolve(),
-      ),
-    );
+    await forgetDeadTokens(targets, res.responses);
   } catch (e) {
     console.warn("notifySeller failed", sellerId, orderId, kind, e);
+  }
+}
+
+/**
+ * The order stopped waiting for this shop (another phone accepted it, it
+ * expired or was dropped): every other device of the shop stops ringing.
+ * Data-only and high priority so a killed app's background handler gets it;
+ * the ttl lets an offline phone still get it (its ring times out after
+ * 10 min anyway). No inbox row. Best effort, like notifySeller.
+ */
+export async function stopSellerRing(sellerId: string, orderId: string): Promise<void> {
+  try {
+    const devices = await db.collection(SELLERS).doc(sellerId).collection("devices").get();
+    const targets = deviceTargets(devices.docs);
+    if (!targets.length) return;
+    const res = await messaging.sendEachForMulticast({
+      tokens: targets.map((t) => t.token),
+      data: { type: "no_longer_pending", orderId },
+      android: { priority: "high", ttl: 10 * 60_000 },
+    });
+    await forgetDeadTokens(targets, res.responses);
+  } catch (e) {
+    console.warn("stopSellerRing failed", sellerId, orderId, e);
   }
 }
