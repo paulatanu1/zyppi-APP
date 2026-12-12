@@ -2,7 +2,7 @@ import { Timestamp } from "firebase-admin/firestore";
 import type { DocumentSnapshot } from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
 import { candidateFrom, silentAlertDue } from "../../src/dispatch/dispatch";
-import { doorWaitLeftMs, freshPosition, judgeArrival } from "../../src/dispatch/delivery";
+import { doorWaitLeftMs, freshPosition, judgeArrival, parseStaleStep } from "../../src/dispatch/delivery";
 import { DROP_GEOFENCE_M } from "../../src/dispatch/pickups";
 import { freshPosition as returnPosition } from "../../src/returns/rider";
 import { istDayAndWeek } from "../../src/dispatch/earnings";
@@ -401,5 +401,24 @@ describe("riderArrived drop geofence (audit D-3)", () => {
   it("without riderArrivedAt the full door wait remains (doorWaitLeftMs unchanged)", () => {
     expect(doorWaitLeftMs(undefined, 10, now)).toBe(10 * 60_000);
     expect(doorWaitLeftMs(Timestamp.fromMillis(now - 4 * 60_000), 10, now)).toBe(6 * 60_000);
+  });
+});
+
+describe("parseStaleStep (audit D-9)", () => {
+  const now = 1_800_000_000_000;
+  it("takes the app's queued kinds and a recent queuedAt", () => {
+    expect(parseStaleStep({ kind: "arrived", queuedAt: now - 3 * 3600_000 }, now)).toEqual({
+      kind: "arrived",
+      queuedAtMs: now - 3 * 3600_000,
+    });
+    expect(parseStaleStep({ kind: "deliver", queuedAt: now }, now).kind).toBe("deliver");
+  });
+  it("refuses other kinds and bad times", () => {
+    for (const kind of ["delivered", "pickUp", "", 3, undefined]) {
+      expect(() => parseStaleStep({ kind, queuedAt: now }, now)).toThrow("Invalid kind");
+    }
+    for (const queuedAt of ["1", NaN, Infinity, now + 10 * 60_000, now - 8 * 86_400_000, undefined]) {
+      expect(() => parseStaleStep({ kind: "arrived", queuedAt }, now)).toThrow("Invalid queuedAt");
+    }
   });
 });

@@ -2,7 +2,13 @@ import { Timestamp } from "firebase-admin/firestore";
 import { beforeEach, describe, expect, it } from "vitest";
 import { db } from "../../src/shared/firebase";
 import { recordFailedDelivery } from "../../src/admin/customers";
-import { riderArrived, riderCannotDeliver, riderReturnedToStore } from "../../src/dispatch/delivery";
+import {
+  riderArrived,
+  riderCannotDeliver,
+  riderDeliver,
+  riderReportStaleStep,
+  riderReturnedToStore,
+} from "../../src/dispatch/delivery";
 import { updateOrderStatus } from "../../src/admin/orders";
 import { placeOrder } from "../../src/orders/place_order";
 import { clearFeaturesCache } from "../../src/shared/features";
@@ -310,21 +316,25 @@ describe("rider at the drop and back at the store (audit D-3, C-4)", () => {
   it("arrived far: rider moves on, no door wait; then near: the wait starts", async () => {
     const id = await onTheWay();
     await at(far);
-    await run(riderArrived, { orderId: id });
+    const farRes = (await run(riderArrived, { orderId: id })) as Record<string, unknown>;
+    expect(farRes.waitStarted).toBe(false);
+    expect(farRes.distanceM as number).toBeGreaterThan(300);
     let o = (await db.doc(`orders/${id}`).get()).data()!;
     expect(o.riderStage).toBe("at_customer");
     expect(o.riderArrivedAt).toBeUndefined();
     expect(o.arrivedFar.distanceM).toBeGreaterThan(300);
     await at(near);
-    await run(riderArrived, { orderId: id });
+    expect(await run(riderArrived, { orderId: id })).toEqual({ ok: true, waitStarted: true, distanceM: null });
     o = (await db.doc(`orders/${id}`).get()).data()!;
     expect(o.riderArrivedAt).toBeInstanceOf(Timestamp);
+    // Near now: the far flag is gone for ops.
+    expect(o.arrivedFar).toBeUndefined();
   });
 
   it("a stale position (fresh heartbeat only) doesn't count as arrived", async () => {
     const id = await onTheWay();
     await at(near, 10 * 60_000);
-    await run(riderArrived, { orderId: id });
+    expect(await run(riderArrived, { orderId: id })).toEqual({ ok: true, waitStarted: false, distanceM: null });
     const o = (await db.doc(`orders/${id}`).get()).data()!;
     expect(o.riderArrivedAt).toBeUndefined();
     expect(o.arrivedFar.distanceM).toBeNull();
@@ -401,6 +411,7 @@ describe("failed-delivery reasons and reassignment (QA B1, C-4)", () => {
       riderStage: "at_customer",
       riderArrivedAt: Timestamp.fromMillis(Date.now() - 60 * 60_000),
       arrivedFar: { distanceM: null, at: Timestamp.now() },
+      staleStep: { kind: "arrived", queuedAt: Timestamp.now(), reportedAt: Timestamp.now(), riderId: RIDER },
     });
     await riderAt(RIDER, near);
     await riderAt(OTHER, far);
@@ -409,6 +420,7 @@ describe("failed-delivery reasons and reassignment (QA B1, C-4)", () => {
     expect(o.riderId).toBe(OTHER);
     expect(o.riderArrivedAt).toBeUndefined();
     expect(o.arrivedFar).toBeUndefined();
+    expect(o.staleStep).toBeUndefined();
     // Before "arrived": the full wait.
     await expect(run(riderCannotDeliver, OTHER, { orderId: id, reason: "customer_unreachable" })).rejects.toThrow(
       "WAIT_AT_DOOR",
@@ -457,5 +469,98 @@ describe("a paid order whose coupon ran out meanwhile (audit C-6)", () => {
     await intent("c2", TOTAL, "ZYPPI50");
     const orderId = await placePaidOrder("c2", "TC2", TOTAL);
     expect((await db.doc(`orders/${orderId}`).get()).get("needsReview")).toBeUndefined();
+  });
+});
+
+describe("rider app follow-ups (Batch 5: D-9, D-15, retries)", () => {
+  const RIDER = "rider-1";
+  const near = { lat: 23.333, lng: 86.362 };
+
+  beforeEach(async () => {
+    await resetData();
+    await db.doc(`users/${UID}`).set({ phone: "9800000000" });
+    await db.doc(`riders/${RIDER}`).set({
+      status: "approved",
+      presence: { online: true, ...near, at: Timestamp.now(), posAt: Timestamp.now() },
+    });
+  });
+
+  async function onTheWay(extra: Record<string, unknown> = {}) {
+    const id = await place();
+    await db.doc(`orders/${id}`).update({ riderId: RIDER, status: "out_for_delivery", riderStage: "picked_up", ...extra });
+    return id;
+  }
+  const run = (fn: unknown, data: Record<string, unknown>, uid = RIDER) =>
+    (fn as { run: (r: never) => Promise<unknown> }).run(call(uid, data));
+
+  it("refuses delivery with no handover code on file (fails closed)", async () => {
+    const id = await onTheWay();
+    await db.doc(`orders/${id}/private/handover`).delete();
+    await expect(run(riderDeliver, { orderId: id, code: "1234", cashCollected: true })).rejects.toThrow(
+      "NO_HANDOVER_CODE",
+    );
+    expect((await db.doc(`orders/${id}`).get()).get("status")).toBe("out_for_delivery");
+    // An empty code counts as missing too.
+    await db.doc(`orders/${id}/private/handover`).set({ code: "", attempts: 0 });
+    await expect(run(riderDeliver, { orderId: id, code: "1234", cashCollected: true })).rejects.toThrow(
+      "NO_HANDOVER_CODE",
+    );
+  });
+
+  it("still delivers with the right code", async () => {
+    const id = await onTheWay();
+    const code = (await db.doc(`orders/${id}/private/handover`).get()).get("code") as string;
+    await run(riderDeliver, { orderId: id, code, cashCollected: true });
+    expect((await db.doc(`orders/${id}`).get()).get("status")).toBe("delivered");
+  });
+
+  it("a retried \"can't deliver\" with the same reason is a no-op; another reason is WRONG_STEP", async () => {
+    const id = await onTheWay();
+    await expect(run(riderCannotDeliver, { orderId: id, reason: "wrong_address" })).resolves.toEqual({ ok: true });
+    const first = (await db.doc(`orders/${id}`).get()).get("cannotDeliver");
+    await expect(run(riderCannotDeliver, { orderId: id, reason: "wrong_address" })).resolves.toEqual({ ok: true });
+    const again = (await db.doc(`orders/${id}`).get()).get("cannotDeliver");
+    expect(again.at.isEqual(first.at)).toBe(true);
+    await expect(run(riderCannotDeliver, { orderId: id, reason: "customer_refused" })).rejects.toThrow("WRONG_STEP");
+  });
+
+  it("\"arrived\" is refused while the order is returning", async () => {
+    const id = await onTheWay({ riderStage: "returning", cannotDeliver: { reason: "wrong_address" } });
+    await expect(run(riderArrived, { orderId: id })).rejects.toThrow("WRONG_STEP");
+    const o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.riderStage).toBe("returning");
+    expect(o.riderArrivedAt).toBeUndefined();
+  });
+
+  it("riderReportStaleStep records staleStep and an ops event, never the status", async () => {
+    const id = await onTheWay({ riderStage: "at_customer" });
+    const queuedAt = Date.now() - 3 * 3600_000;
+    await expect(run(riderReportStaleStep, { orderId: id, kind: "deliver", queuedAt })).resolves.toEqual({ ok: true });
+    const o = (await db.doc(`orders/${id}`).get()).data()!;
+    expect(o.status).toBe("out_for_delivery");
+    expect(o.riderStage).toBe("at_customer");
+    expect(o.staleStep.kind).toBe("deliver");
+    expect(o.staleStep.queuedAt.toMillis()).toBe(queuedAt);
+    expect(o.staleStep.reportedAt).toBeInstanceOf(Timestamp);
+    const events = await db.collection(`orders/${id}/events`).where("type", "==", "stale_step").get();
+    expect(events.size).toBe(1);
+    // No status: an event with one would push the customer.
+    expect(events.docs[0].get("status")).toBeUndefined();
+  });
+
+  it("riderReportStaleStep guards: other rider, bad kind, closed order", async () => {
+    const id = await onTheWay();
+    const queuedAt = Date.now() - 3 * 3600_000;
+    await db.doc("riders/rider-2").set({ status: "approved" });
+    await expect(run(riderReportStaleStep, { orderId: id, kind: "arrived", queuedAt }, "rider-2")).rejects.toThrow(
+      "NOT_YOUR_ORDER",
+    );
+    await expect(run(riderReportStaleStep, { orderId: id, kind: "pickUp", queuedAt })).rejects.toThrow("Invalid kind");
+    await db.doc(`orders/${id}`).update({ status: "cancelled" });
+    await expect(run(riderReportStaleStep, { orderId: id, kind: "arrived", queuedAt })).resolves.toEqual({
+      ok: true,
+      ignored: true,
+    });
+    expect((await db.doc(`orders/${id}`).get()).get("staleStep")).toBeUndefined();
   });
 });
