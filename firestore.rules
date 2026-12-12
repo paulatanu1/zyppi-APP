@@ -174,6 +174,10 @@ service cloud.firestore {
     // panel) and approved riders (pickup screen) read it; the customer and
     // seller apps never do, and the functions use the Admin SDK. The rider
     // doc check covers a just-approved rider whose token has no claim yet.
+    // Orders copy each stop's address / position / phone into
+    // orders/{id}/private/ops (ops and finance only, Batch 3). Until the
+    // Batch 3 R2 release and the Phase B scrub, orders/{id}.pickups still
+    // carries them too, and the customer can read that.
     match /stores/{id} {
       allow read: if isAdmin()
         || (signedIn() && request.auth.token.get('rider', false) == true)
@@ -407,11 +411,14 @@ service cloud.firestore {
     // Orders and payments (written only by Cloud Functions)
     // ---------------------------------------------------------------
 
-    // The customer, staff, and the delivery partner who holds the order
-    // (rider app; offers are summarised in riders/{uid}/offers instead).
-    // The rider only while it's open and for 2 hours after it closes (the
-    // "Delivered" screen): the customer's address and phone don't stay with
-    // them. Their History reads riders/{uid}/trips (no customer details).
+    // The customer (any time, their whole history), staff, and the
+    // delivery partner who holds the order (rider app; offers are
+    // summarised in riders/{uid}/offers instead). The rider only while it's
+    // open and for 2 hours after it closes (the "Delivered" screen): the
+    // customer's address and phone don't stay with them. Their History
+    // reads riders/{uid}/trips (no customer details). Because the customer
+    // reads the whole doc, stop contacts and seller money live in
+    // private/ops (Batch 3); the old copies here go after R2 + Phase B.
     match /orders/{orderId} {
       function riderHoldsIt() {
         return signedIn()
@@ -438,8 +445,16 @@ service cloud.firestore {
         allow write: if false;
       }
       // The delivery code: the customer and staff only, never the rider.
-      match /private/{doc} {
+      match /private/handover {
         allow read: if isAdmin() || orderCustomer();
+        allow write: if false;
+      }
+      // Stop contacts / positions, seller payouts and margins (Batch 3,
+      // functions/src/orders/ops_model.ts): ops and finance only. Never the
+      // customer, the rider, support or other staff. Any other private doc:
+      // functions only.
+      match /private/ops {
+        allow read: if hasRole(['ops', 'finance']);
         allow write: if false;
       }
       // Rider's live distance / ETA, written by riderPing.
@@ -679,13 +694,18 @@ service cloud.firestore {
     // Marketplace sellers (functions/src/marketplace, docs/MARKETPLACE.md).
     // A seller login carries the claim `sellerId`; the applicant (before
     // approval) is the owner uid the seller doc is keyed by. Payout and
-    // margin fields stay in listings (private); offers are the public
-    // projection. Only the callables write.
+    // margin fields stay in listings (seller and staff only) and, per
+    // order, in orders/{id}/private/ops (ops and finance; Batch 3); offers
+    // are the public projection. Only the callables write.
     function sellerMember(sellerId) {
       return signedIn()
         && (request.auth.token.get('sellerId', '') == sellerId || request.auth.uid == sellerId);
     }
 
+    // Every login of the shop reads the main doc, so the owner's PAN,
+    // Aadhaar last 4, email and KYC docs move to private/owner and the UPI
+    // ID is masked (Batch 3). Until the Batch 3 seller scrub the main doc
+    // still carries the old copies.
     match /sellers/{sellerId} {
       allow read: if sellerMember(sellerId) || hasRole(['ops', 'finance', 'support']);
       allow write: if false;
@@ -694,14 +714,23 @@ service cloud.firestore {
         allow read: if sellerMember(sellerId) || hasRole(['ops']);
         allow write: if false;
       }
-      // Bank account / UPI for payouts: the owner (owner uid, or an owner
-      // login of this shop) and finance only; staff logins don't see it.
-      match /private/{doc} {
-        allow read: if (signedIn()
-            && (request.auth.uid == sellerId
-                || (request.auth.token.get('sellerId', '') == sellerId
-                    && request.auth.token.get('sellerRole', '') == 'owner')))
-          || hasRole(['finance']);
+      // The owner: the owner uid, or an owner login of this shop (staff
+      // logins aren't).
+      function shopOwner() {
+        return signedIn()
+          && (request.auth.uid == sellerId
+              || (request.auth.token.get('sellerId', '') == sellerId
+                  && request.auth.token.get('sellerRole', '') == 'owner'));
+      }
+      // Bank account / UPI for payouts: the owner and finance only.
+      match /private/payout {
+        allow read: if shopOwner() || hasRole(['finance']);
+        allow write: if false;
+      }
+      // PAN, Aadhaar last 4, email, KYC docs (Batch 3): the owner, ops
+      // (review) and finance (tax report). Not support, not staff logins.
+      match /private/owner {
+        allow read: if shopOwner() || hasRole(['ops', 'finance']);
         allow write: if false;
       }
       // The shop's logins mark inbox entries read (seller app → Inbox).

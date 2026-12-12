@@ -85,7 +85,12 @@ function key(v: unknown): string | null {
  * What one order adds to its day's counters, or null when it can't be
  * counted (no placedAt yet, or no data).
  */
-export function orderContribution(order: Record<string, unknown> | undefined): Contribution | null {
+export function orderContribution(
+  order: Record<string, unknown> | undefined,
+  /** Count the order's own payout / margin fields (the old counting). False:
+   * they come from orders/{id}/private/ops instead ([payoutDelta]). */
+  withPayout = true,
+): Contribution | null {
   if (!order) return null;
   const placedMs = millis(order.placedAt);
   if (placedMs == null) return null;
@@ -113,7 +118,7 @@ export function orderContribution(order: Record<string, unknown> | undefined): C
   counts.tipPaise = int(order.tipPaise);
   // Marketplace (Phase 7): what sellers are owed for their items and what
   // Zyppi keeps of the item value (its own stock + add-ons + supply margin).
-  if (order.payoutTotalPaise != null || order.marginTotalPaise != null) {
+  if (withPayout && (order.payoutTotalPaise != null || order.marginTotalPaise != null)) {
     counts.payoutPaise = int(order.payoutTotalPaise);
     counts.marginPaise = int(order.marginTotalPaise);
   }
@@ -215,6 +220,9 @@ export function areaPath(areaId: string, day: string): string {
 export function statsDeltas(
   before: Record<string, unknown> | undefined,
   after: Record<string, unknown> | undefined,
+  withPayout = true,
+  /** Extra counts for the order's day (and area): the payout / margin change from ops. */
+  extra: { day: string; areaId: string | null; counts: Tree } | null = null,
 ): StatsDelta[] {
   const docs = new Map<string, StatsDelta>();
   const apply = (c: Contribution | null, sign: 1 | -1) => {
@@ -228,8 +236,17 @@ export function statsDeltas(
       docs.set(path, d);
     }
   };
-  apply(orderContribution(before), -1);
-  apply(orderContribution(after), 1);
+  apply(orderContribution(before, withPayout), -1);
+  apply(orderContribution(after, withPayout), 1);
+  if (extra) {
+    const targets: [string, string | null][] = [[dailyPath(extra.day), null]];
+    if (extra.areaId) targets.push([areaPath(extra.areaId, extra.day), extra.areaId]);
+    for (const [path, areaId] of targets) {
+      const d = docs.get(path) ?? { path, day: extra.day, areaId, counts: {}, labels: {} };
+      addInto(d.counts, extra.counts, 1);
+      docs.set(path, d);
+    }
+  }
 
   const out: StatsDelta[] = [];
   for (const d of docs.values()) {
@@ -263,4 +280,53 @@ export function mergeLabels(a: Labels, b: Labels): Labels {
     else a[k] = mergeLabels(typeof a[k] === "object" ? (a[k] as Labels) : {}, v);
   }
   return a;
+}
+
+// ------------------------------------------------------------ payout / margin (Batch 3)
+
+export interface PayoutCounts {
+  payoutPaise: number;
+  marginPaise: number;
+}
+
+/**
+ * What the order's payout / margin should count now: nothing while it is
+ * cancelled, gone or not yet placed; else its totals (ops first, then the
+ * order's own fields).
+ */
+export function payoutWanted(order: Record<string, unknown> | undefined, totals: PayoutCounts | null): PayoutCounts {
+  if (!order || order.status === "cancelled" || millis(order.placedAt) == null || !totals) {
+    return { payoutPaise: 0, marginPaise: 0 };
+  }
+  return { payoutPaise: int(totals.payoutPaise), marginPaise: int(totals.marginPaise) };
+}
+
+/** wanted − counted, as stats counts (null when nothing changes). */
+export function payoutDelta(wanted: PayoutCounts, counted: PayoutCounts): Tree | null {
+  const payoutPaise = int(wanted.payoutPaise) - int(counted.payoutPaise);
+  const marginPaise = int(wanted.marginPaise) - int(counted.marginPaise);
+  if (!payoutPaise && !marginPaise) return null;
+  return { payoutPaise, marginPaise };
+}
+
+/**
+ * Whether a write may change what the order's payout / margin counts (so
+ * the trigger reads ops): created or deleted, cancelled or un-cancelled,
+ * items or the old total fields changed, or its day / area moved.
+ */
+export function payoutMayChange(
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+): boolean {
+  if (!before || !after) return true;
+  const sig = (o: Record<string, unknown>) =>
+    JSON.stringify([
+      o.status === "cancelled",
+      millis(o.placedAt),
+      o.serviceAreaId ?? null,
+      o.payoutTotalPaise ?? null,
+      o.marginTotalPaise ?? null,
+      o.items ?? null,
+    ]);
+  return sig(before) !== sig(after);
 }

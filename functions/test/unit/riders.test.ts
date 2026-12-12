@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ageOn, applicationProblems, payoutSummary, readApplication } from "../../src/riders/model";
+import { ageOn, applicationProblems, blankPayout, maskUpi, payoutSummary, readApplication } from "../../src/riders/model";
 
 const now = new Date(Date.UTC(2026, 10, 14));
 const full = (over: Record<string, unknown> = {}) =>
@@ -80,7 +80,29 @@ describe("helpers", () => {
 
   it("keeps only the last 4 digits of an account on the main doc", () => {
     expect(payoutSummary({ method: "bank", accountName: "R", accountNumber: "123456789012", ifsc: "SBIN0001234" })).toEqual({
-      method: "bank", upiId: null, accountLast4: "9012", ifsc: "SBIN0001234",
+      method: "bank", upiId: null, upiMasked: null, accountLast4: "9012", ifsc: "SBIN0001234",
     });
+  });
+
+  it("masks the UPI ID on the main doc (audit N1)", () => {
+    expect(payoutSummary({ method: "upi", upiId: "rahul@okaxis" })).toEqual({
+      method: "upi", upiId: null, upiMasked: "ra••••@okaxis", accountLast4: null, ifsc: null,
+    });
+    expect(maskUpi("rahul@okaxis")).toBe("ra••••@okaxis");
+    expect(maskUpi("ab@ybl")).toBe("a••••@ybl");
+    expect(maskUpi("a@ybl")).toBe("a••••@ybl");
+    expect(maskUpi(" 9876543210@paytm ")).toBe("98••••@paytm");
+    expect(maskUpi("noat")).toBe("no••••");
+    expect(maskUpi("")).toBeNull();
+    expect(maskUpi(null)).toBeNull();
+    // The full ID never appears in the mask.
+    expect(maskUpi("shopkeeper.sima@okhdfcbank")).not.toContain("shopkeeper");
+  });
+
+  it("calls a payout without its UPI ID / account number blank", () => {
+    expect(blankPayout(null)).toBe(true);
+    expect(blankPayout({ method: "upi", upiId: "" })).toBe(true);
+    expect(blankPayout({ method: "bank", accountName: "R", accountNumber: "", ifsc: "SBIN0001234" })).toBe(true);
+    expect(blankPayout({ method: "upi", upiId: "a@ybl" })).toBe(false);
   });
 });

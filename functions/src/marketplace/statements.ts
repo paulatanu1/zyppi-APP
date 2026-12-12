@@ -1,7 +1,7 @@
 import { HttpsError, onCall } from "firebase-functions/https";
 import { db } from "../shared/firebase";
 import { requireRole } from "../shared/roles";
-import { SELLERS } from "./model";
+import { SELLERS, SELLER_OWNER_DOC } from "./model";
 import { requireSeller } from "./sellers";
 import { type LedgerRow, type TaxRow, buildStatement, monthRange, taxCsv } from "./statements_model";
 
@@ -45,16 +45,24 @@ export const adminSellerTaxReport = onCall({ timeoutSeconds: 120, memory: "512Mi
     bySeller.set(sellerRef.id, [...(bySeller.get(sellerRef.id) ?? []), d.data() as LedgerRow]);
   }
   const ids = [...bySeller.keys()];
-  const sellers = ids.length ? await db.getAll(...ids.map((id) => db.collection(SELLERS).doc(id))) : [];
+  // PAN lives in sellers/{id}/private/owner (Batch 3); older sellers: the main doc.
+  const snaps = ids.length
+    ? await db.getAll(
+        ...ids.flatMap((id) => [db.collection(SELLERS).doc(id), db.collection(SELLERS).doc(id).collection("private").doc(SELLER_OWNER_DOC)]),
+      )
+    : [];
+  const sellers = ids.map((_, i) => snaps[2 * i]);
+  const owners = new Map(ids.map((id, i) => [id, snaps[2 * i + 1]]));
   const rows: TaxRow[] = sellers
     .map((s) => {
       const st = buildStatement(bySeller.get(s.id) ?? []);
+      const ownerPan = owners.get(s.id)?.get("pan");
       return {
         sellerId: s.id,
         shopName: (s.get("shopName") as string) ?? "",
         ownerName: (s.get("ownerName") as string) ?? "",
         gstin: (s.get("gstin") as string) ?? "",
-        pan: (s.get("pan") as string) ?? "",
+        pan: (typeof ownerPan === "string" && ownerPan ? ownerPan : (s.get("pan") as string)) ?? "",
         orders: st.orders,
         salesPaise: st.salesPaise,
         tcsPaise: st.tcsPaise,

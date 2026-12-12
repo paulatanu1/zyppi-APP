@@ -15,6 +15,7 @@ import { logLifecycle } from "../shared/log";
 import type { Actor } from "../shared/roles";
 import { writeWalletEntry } from "../wallet/ledger";
 import { COD, ONLINE_METHODS, sellerSummary } from "./quote";
+import { opsLinesOf, opsRef, withLineAmounts } from "./ops";
 
 /**
  * Audit S5: one seller who can't fulfil (rejects, or never accepts) no
@@ -180,7 +181,9 @@ export async function dropSellers(
     if (!plan) throw new HttpsError("failed-precondition", WHOLE_ORDER);
     sellerName = plan.dropped[0]?.sellerName ?? sellerName;
 
-    // Reads (restock reads the inventory) before any write.
+    // Reads (ops; restock reads the inventory) before any write.
+    const opsSnap = await tx.get(opsRef(ref));
+    const ops = opsSnap.exists ? opsSnap.data() : undefined;
     await restock(tx, orderId, { ...d, allocations: plan.droppedAllocations }, actor);
 
     const pickups = (d.pickups ?? {}) as Stops;
@@ -192,7 +195,9 @@ export async function dropSellers(
     const status = { ...((d.sellerStatus ?? {}) as Record<string, string>) };
     for (const id of gone) status[id] = opts.statusLabel;
     const stillPending = Object.values(status).some((s) => s === "pending");
-    const summary = sellerSummary(plan.kept);
+    // Payout / margin per unit: private/ops first (Batch 3), else the item's own.
+    const kept = withLineAmounts(plan.kept as unknown as Record<string, unknown>[], ops) as unknown as Item[];
+    const summary = sellerSummary(kept);
     const now = Timestamp.now();
 
     const update: Record<string, unknown> = {
@@ -293,6 +298,20 @@ export async function dropSellers(
       }
     }
     tx.update(ref, update);
+    // Same transaction: ops keeps the kept lines, the new totals and the
+    // stops left (an order from before Batch 3 has no ops doc: the
+    // migration builds it from the order's own fields).
+    if (opsSnap.exists) {
+      const opsUpdate: Record<string, unknown> = {
+        lines: opsLinesOf(kept),
+        sellerTotals: summary.sellerTotals,
+        payoutTotalPaise: summary.payoutTotalPaise,
+        marginTotalPaise: summary.marginTotalPaise,
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      for (const id of plan.droppedStops) opsUpdate[`stops.${id}`] = FieldValue.delete();
+      tx.update(opsSnap.ref, opsUpdate);
+    }
     return { refund, valuePaise: plan.valuePaise };
   });
 

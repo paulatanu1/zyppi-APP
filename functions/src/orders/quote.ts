@@ -47,6 +47,7 @@ import { RESERVED_STORES } from "../catalog/reservations";
 import { serviceAreas } from "../shared/area_cache";
 import { DELIVERY_CONFIG_PATH, deliveryConfigFrom, deliveryFeeFor } from "./delivery_config";
 import { AreaLike, findServiceableArea } from "../shared/geo";
+import { buildOrderOps, opsRef } from "./ops";
 
 /** ₹100 tip cap, matching the app (CartNotifier.maxTipPaise). */
 export const MAX_TIP_PAISE = 10000;
@@ -689,6 +690,25 @@ export async function placeOrderInTx(
     });
   }
 
+  const items = quote.lines.map((l) => ({
+    productId: l.productId,
+    variantId: l.variantId,
+    name: l.name,
+    unit: l.unit,
+    image: l.image,
+    quantity: l.quantity,
+    pricePaise: l.pricePaise,
+    // Frozen at order time: who sold it, what the seller is paid and
+    // what Zyppi keeps per unit (settlement, invoices, margin report).
+    offerId: l.offerId,
+    sellerId: l.sellerId,
+    sellerName: l.sellerName,
+    model: l.model,
+    payoutPaise: l.payoutPaise,
+    marginPaise: l.marginPaise,
+  }));
+  const summary = sellerSummary(quote.lines);
+
   tx.create(orderRef, {
     userId: p.uid,
     status: "placed",
@@ -759,24 +779,12 @@ export async function placeOrderInTx(
         quantity: a.take,
       })),
     ),
-    items: quote.lines.map((l) => ({
-      productId: l.productId,
-      variantId: l.variantId,
-      name: l.name,
-      unit: l.unit,
-      image: l.image,
-      quantity: l.quantity,
-      pricePaise: l.pricePaise,
-      // Frozen at order time: who sold it, what the seller is paid and
-      // what Zyppi keeps per unit (settlement, invoices, margin report).
-      offerId: l.offerId,
-      sellerId: l.sellerId,
-      sellerName: l.sellerName,
-      model: l.model,
-      payoutPaise: l.payoutPaise,
-      marginPaise: l.marginPaise,
-    })),
-    ...sellerSummary(quote.lines),
+    items,
+    ...summary,
+    // Batch 3 R1 (dual-write): the stops' address / position / phone, the
+    // lines' payout / margin and the seller totals are also written to
+    // private/ops below, which every reader now takes first. R2 stops
+    // writing them here (the customer can read this doc).
     pickups: stops,
     pickupOrder,
     pickupCount: pickupOrder.length,
@@ -794,6 +802,12 @@ export async function placeOrderInTx(
       tx.create(orderRef.collection(PICKUP_CODES).doc(storeId), { code: newPickupCode(), attempts: 0 });
     }
   }
+  // Ops and finance only (firestore.rules): stop contacts and money. Stats
+  // count this order's payout / margin from here (statsCounted starts at 0).
+  tx.create(opsRef(orderRef), {
+    ...buildOrderOps({ pickups: stops, items, ...summary }, { payoutPaise: 0, marginPaise: 0 }),
+    createdAt: now,
+  });
   tx.create(orderRef.collection("events").doc(), { status: "placed", createdAt: now });
   // 4-digit code the customer tells the rider at the door (riderDeliver).
   // Only the customer and staff can read it (firestore.rules).

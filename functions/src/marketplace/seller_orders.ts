@@ -21,6 +21,7 @@ import { logger } from "firebase-functions";
 import { marketplaceConfigFrom } from "./ranking";
 import { WHOLE_ORDER, dropSellers, lineKey } from "../orders/partial_cancel";
 import { rateLimit } from "../shared/rate_limit";
+import { type OpsData, lineAmounts, opsRef } from "../orders/ops";
 
 /**
  * A marketplace seller's side of an order (docs/MARKETPLACE.md → Seller
@@ -371,13 +372,18 @@ export function sellerCustomer(user: Record<string, unknown> | undefined): Selle
  * What a seller may see of an order: their own items, payout and stop,
  * the order's progress and the rider. The customer's first name and phone
  * are added by the trigger only while [showsCustomer]; never the address.
+ * Payout per unit comes from `ops` (orders/{id}/private/ops, Batch 3) when
+ * given, else from the order's items (older orders).
  */
 export function sellerOrderView(
   order: Record<string, unknown>,
   sellerId: string,
   customer: SellerCustomer | null = null,
+  ops: OpsData = null,
 ): Record<string, unknown> {
-  const items = ((order.items ?? []) as Record<string, unknown>[]).filter((i) => i.sellerId === sellerId);
+  const items = ((order.items ?? []) as Record<string, unknown>[])
+    .filter((i) => i.sellerId === sellerId)
+    .map((i): Record<string, unknown> & { payoutPaise: number } => ({ ...i, payoutPaise: lineAmounts(i, ops).payoutPaise }));
   const pickups = (order.pickups ?? {}) as Stops;
   const stops = myStops(pickups, sellerId);
   const stop = stops.length ? pickups[stops[0]] : null;
@@ -393,9 +399,9 @@ export function sellerOrderView(
       unit: i.unit,
       image: i.image ?? null,
       quantity: i.quantity,
-      payoutPaise: i.payoutPaise ?? 0,
+      payoutPaise: i.payoutPaise,
     })),
-    payoutPaise: items.reduce((a, i) => a + Number(i.payoutPaise ?? 0) * Number(i.quantity ?? 0), 0),
+    payoutPaise: items.reduce((a, i) => a + i.payoutPaise * Number(i.quantity ?? 0), 0),
     stop: stop
       ? {
           storeId: stops[0],
@@ -456,19 +462,11 @@ export const onOrderForSellers = onDocumentWritten(`${ORDERS}/{orderId}`, async 
   if (after && userId && [...ids].some((id) => showsCustomer(after, id))) {
     customer = sellerCustomer((await db.collection("users").doc(userId).get()).data());
   }
+  await projectSellerOrders(orderId, [...ids], before, after, customer);
+  if (!after) return;
   await Promise.all(
     [...ids].map(async (sellerId) => {
-      const ref = db.collection(SELLERS).doc(sellerId).collection("orders").doc(orderId);
-      if (!after) {
-        await ref.delete();
-        return;
-      }
-      const view = sellerOrderView(after, sellerId, customer);
-      const prev = before ? sellerOrderView(before, sellerId, customer) : null;
-      if (JSON.stringify(view) !== JSON.stringify(prev)) {
-        await ref.set({ ...view, updatedAt: FieldValue.serverTimestamp() });
-      }
-      const acceptsHere = view.sellerStatus != null;
+      const acceptsHere = (((after.sellerStatus ?? {}) as Record<string, string>)[sellerId] ?? null) != null;
       if (!before && acceptsHere) await notifySeller(sellerId, orderId, "new_order");
       if (before?.status !== "cancelled" && after.status === "cancelled" && acceptsHere) {
         await notifySeller(sellerId, orderId, "cancelled");
@@ -477,6 +475,55 @@ export const onOrderForSellers = onDocumentWritten(`${ORDERS}/{orderId}`, async 
     }),
   );
 });
+
+/** The money fields of a seller's view (items carry payout per unit). */
+const MONEY_FIELDS = ["items", "payoutPaise"] as const;
+
+const withoutMoney = (v: Record<string, unknown>) => {
+  const out = { ...v };
+  for (const k of MONEY_FIELDS) delete out[k];
+  return out;
+};
+
+/**
+ * Writes sellers/{id}/orders/{orderId} for each of `sellerIds`. The payout
+ * (orders/{id}/private/ops) is read only when the order is created or its
+ * `items` change, and then the whole view is set; any other write merges
+ * only what changed without the items / payout, so it can't wipe them.
+ */
+export async function projectSellerOrders(
+  orderId: string,
+  sellerIds: string[],
+  before: Record<string, unknown> | undefined,
+  after: Record<string, unknown> | undefined,
+  customer: SellerCustomer | null,
+): Promise<void> {
+  const refOf = (sellerId: string) => db.collection(SELLERS).doc(sellerId).collection("orders").doc(orderId);
+  if (!after) {
+    await Promise.all(sellerIds.map((id) => refOf(id).delete()));
+    return;
+  }
+  const itemsChanged = !before || JSON.stringify(before.items ?? null) !== JSON.stringify(after.items ?? null);
+  const ops = itemsChanged ? (await opsRef(orderId).get()).data() : undefined;
+  await Promise.all(
+    sellerIds.map(async (sellerId) => {
+      const ref = refOf(sellerId);
+      if (itemsChanged) {
+        const view = sellerOrderView(after, sellerId, customer, ops);
+        const prev = before ? sellerOrderView(before, sellerId, customer, ops) : null;
+        if (JSON.stringify(view) !== JSON.stringify(prev)) {
+          await ref.set({ ...view, updatedAt: FieldValue.serverTimestamp() });
+        }
+        return;
+      }
+      const view = withoutMoney(sellerOrderView(after, sellerId, customer));
+      const prev = withoutMoney(sellerOrderView(before!, sellerId, customer));
+      if (JSON.stringify(view) !== JSON.stringify(prev)) {
+        await ref.set({ ...view, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+      }
+    }),
+  );
+}
 
 const ACCEPT_TASK = "checkSellerAccept";
 

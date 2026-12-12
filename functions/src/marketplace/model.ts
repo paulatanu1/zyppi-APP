@@ -1,5 +1,5 @@
 import { HttpsError } from "firebase-functions/https";
-import { type Payout, payoutSummary } from "../riders/model";
+import { type Payout, blankPayout, payoutSummary } from "../riders/model";
 
 /**
  * Marketplace sellers (docs/MARKETPLACE.md). sellers/{sellerId} is keyed
@@ -288,6 +288,70 @@ export function assertNoProblems(problems: string[]): void {
 }
 
 export { payoutSummary };
+
+/** sellers/{id}/private/owner (Batch 3, audit M-4): owner, ops and finance only. */
+export const SELLER_OWNER_DOC = "owner";
+/** sellers/{id}/private/payout: owner and finance only. */
+export const SELLER_PAYOUT_DOC = "payout";
+
+/** The application fields kept in private/owner (no longer for every shop login). */
+export interface SellerOwnerPrivate {
+  pan: string;
+  aadhaarLast4: string;
+  email: string;
+  docs: Partial<Record<SellerDocKey, Capture>>;
+}
+
+export function ownerPrivateOf(a: Pick<SellerApplication, "pan" | "aadhaarLast4" | "email" | "docs">): SellerOwnerPrivate {
+  return { pan: a.pan, aadhaarLast4: a.aadhaarLast4, email: a.email, docs: a.docs };
+}
+
+const storedText = (...vs: unknown[]) => {
+  for (const v of vs) if (typeof v === "string" && v.trim()) return v;
+  return "";
+};
+
+/**
+ * Batch 3 transition (decision D5): an older seller app prefills the form
+ * from the main doc only, so once PAN, Aadhaar, email and docs live in
+ * private/owner (and the UPI ID is masked) it sends them blank. Blank
+ * means "keep what is stored": private/owner first, then the main doc's
+ * old fields; docs merge per key (as the main doc's merge always did); a
+ * blank payout keeps private/payout. Returns the application to validate
+ * and save, and whether the payout came from the request.
+ */
+export function keepStoredOwnerFields(
+  app: SellerApplication,
+  stored: { main?: Record<string, unknown>; owner?: Record<string, unknown>; payout?: Record<string, unknown> },
+): { app: SellerApplication; payoutFromRequest: boolean } {
+  const main = stored.main ?? {};
+  const owner = stored.owner ?? {};
+  const docsOf = (v: unknown) => (v && typeof v === "object" ? (v as Partial<Record<SellerDocKey, Capture>>) : {});
+  const out: SellerApplication = {
+    ...app,
+    pan: app.pan || storedText(owner.pan, main.pan),
+    aadhaarLast4: app.aadhaarLast4 || storedText(owner.aadhaarLast4, main.aadhaarLast4),
+    email: app.email || storedText(owner.email, main.email),
+    docs: { ...docsOf(main.docs), ...docsOf(owner.docs), ...app.docs },
+  };
+  const payoutFromRequest = !blankPayout(app.payout);
+  if (!payoutFromRequest) {
+    const p = stored.payout;
+    const kept: Payout | null =
+      p?.method === "upi" && typeof p.upiId === "string" && p.upiId
+        ? { method: "upi", upiId: p.upiId }
+        : p?.method === "bank" && typeof p.accountNumber === "string" && p.accountNumber
+          ? {
+              method: "bank",
+              accountName: typeof p.accountName === "string" ? p.accountName : "",
+              accountNumber: p.accountNumber,
+              ifsc: typeof p.ifsc === "string" ? p.ifsc : "",
+            }
+          : null;
+    out.payout = kept;
+  }
+  return { app: out, payoutFromRequest };
+}
 
 // ------------------------------------------------------------------ plans
 

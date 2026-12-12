@@ -20,6 +20,9 @@
     "backfill-stats": "tsx scripts/backfill-stats.ts",
     "backfill-zyppi-seller": "tsx scripts/backfill-zyppi-seller.ts",
     "backfill-rider-trips": "tsx scripts/backfill-rider-trips.ts",
+    "migrate-b3-orders": "tsx scripts/migrate-b3-orders.ts",
+    "migrate-b3-sellers": "tsx scripts/migrate-b3-sellers.ts",
+    "migrate-b3-riders": "tsx scripts/migrate-b3-riders.ts",
     "publish-legal": "tsx scripts/publish-legal.ts",
     "optimize-images": "tsx scripts/optimize-images.ts"
   },

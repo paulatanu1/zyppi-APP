@@ -166,10 +166,35 @@ export function assertNoProblems(problems: string[]): void {
   if (problems.length) throw new HttpsError("invalid-argument", problems.join("; "));
 }
 
-/** What staff see about payouts on the main doc (full details stay private). */
+/**
+ * A UPI ID as staff and the app's summary show it (audit N1): the first
+ * two letters of the handle, then dots, then the bank part
+ * ("rahul@okaxis" → "ra••••@okaxis"). A 1–2 letter handle keeps one letter.
+ */
+export function maskUpi(upiId: string | null | undefined): string | null {
+  const v = typeof upiId === "string" ? upiId.trim() : "";
+  if (!v) return null;
+  const at = v.lastIndexOf("@");
+  const handle = at > 0 ? v.slice(0, at) : v;
+  const bank = at > 0 ? v.slice(at) : "";
+  return `${handle.slice(0, handle.length > 2 ? 2 : 1)}••••${bank}`;
+}
+
+/**
+ * What staff see about payouts on the main doc (full details stay in
+ * private/payout: the owner / rider and finance only). The UPI ID is
+ * masked (audit N1): `upiId` stays in the shape as null, so an old app
+ * that prefills from it shows an empty field instead of the full ID.
+ */
 export function payoutSummary(p: Payout | null) {
   if (!p) return null;
   return p.method === "upi"
-    ? { method: "upi", upiId: p.upiId ?? null, accountLast4: null, ifsc: null }
-    : { method: "bank", upiId: null, accountLast4: (p.accountNumber ?? "").slice(-4) || null, ifsc: p.ifsc ?? null };
+    ? { method: "upi", upiId: null, upiMasked: maskUpi(p.upiId), accountLast4: null, ifsc: null }
+    : { method: "bank", upiId: null, upiMasked: null, accountLast4: (p.accountNumber ?? "").slice(-4) || null, ifsc: p.ifsc ?? null };
+}
+
+/** A payout with nothing in it (old seller apps send one after the N1 mask). */
+export function blankPayout(p: Payout | null): boolean {
+  if (!p) return true;
+  return p.method === "upi" ? !p.upiId : !p.accountNumber;
 }
