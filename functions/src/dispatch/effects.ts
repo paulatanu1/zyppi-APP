@@ -80,8 +80,9 @@ export function withdrawOffer(tx: Transaction, orderId: string, uid: string): vo
 
 /**
  * Order fields of the previous rider's drop that a new rider must not
- * inherit (audit D-3): their arrival would start the new rider's door wait.
+ * inherit (audit D-3): their arrival would start the new rider's door wait;
+ * their expired offline step (staleStep, audit D-9) isn't the new rider's.
  */
 export function arrivalReset(): Record<string, FieldValue> {
-  return { riderArrivedAt: FieldValue.delete(), arrivedFar: FieldValue.delete() };
+  return { riderArrivedAt: FieldValue.delete(), arrivedFar: FieldValue.delete(), staleStep: FieldValue.delete() };
 }

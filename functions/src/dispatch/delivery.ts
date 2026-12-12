@@ -1,4 +1,4 @@
-import { type DocumentSnapshot, FieldValue, type Transaction } from "firebase-admin/firestore";
+import { type DocumentSnapshot, FieldValue, Timestamp, type Transaction } from "firebase-admin/firestore";
 import { logLifecycle } from "../shared/log";
 import { HttpsError, onCall } from "firebase-functions/https";
 import { db } from "../shared/firebase";
@@ -231,6 +231,9 @@ export const riderArrived = onCall(async (request) => {
   const rider = await requireRider(request);
   const res = await onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data, rider: r }) => {
     if (data.status !== "out_for_delivery") throw new HttpsError("failed-precondition", "WRONG_STEP");
+    // After "can't deliver" (audit D-9 follow-up): a late, queued "arrived"
+    // must not move a returning order back to the door.
+    if (stageOf(data) === "returning") throw new HttpsError("failed-precondition", "WRONG_STEP");
     const a = (data.address ?? {}) as Record<string, unknown>;
     const drop = isPoint({ lat: a.lat, lng: a.lng }) ? { lat: a.lat as number, lng: a.lng as number } : null;
     const arrival = judgeArrival({
@@ -243,9 +246,16 @@ export const riderArrived = onCall(async (request) => {
     tx.update(order.ref, {
       riderStage: "at_customer",
       ...(first ? { riderArrivedAt: FieldValue.serverTimestamp() } : {}),
-      ...(arrival.far ? { arrivedFar: { ...arrival.far, at: FieldValue.serverTimestamp() } } : {}),
+      ...(arrival.far
+        ? { arrivedFar: { ...arrival.far, at: FieldValue.serverTimestamp() } }
+        : // Near now: an earlier far arrival no longer needs ops' eye.
+          data.arrivedFar != null
+          ? { arrivedFar: FieldValue.delete() }
+          : {}),
     });
-    return { ok: true, first, orderId: order.id };
+    // Already running (an earlier near arrival) counts too.
+    const waitStarted = first || data.riderArrivedAt != null;
+    return { ok: true, first, waitStarted, distanceM: arrival.far?.distanceM ?? null, orderId: order.id };
   });
   if (res.first) {
     await pushOrderCustomer(
@@ -254,7 +264,13 @@ export const riderArrived = onCall(async (request) => {
       { status: "rider_arrived" },
     );
   }
-  return { ok: true };
+  // waitStarted: the door wait is running; otherwise distanceM is how far
+  // from the pin (null: no fresh position). Old apps ignore both.
+  return {
+    ok: true,
+    waitStarted: res.waitStarted,
+    distanceM: res.distanceM == null ? null : Math.round(res.distanceM),
+  };
 });
 
 /**
@@ -272,9 +288,11 @@ export const riderDeliver = onCall(async (request) => {
     const handover = await tx.get(handoverRef);
     const attempts = (handover.get("attempts") as number | undefined) ?? 0;
     if (attempts >= MAX_CODE_ATTEMPTS) throw new HttpsError("failed-precondition", "CODE_LOCKED");
-    // Orders placed before codes existed have none: delivered without one.
+    // No code on file (audit D-15): fail closed. Every order gets one when
+    // it's placed (quote.ts); without it ops complete the order from admin.
     const expected = handover.get("code") as string | undefined;
-    if (expected && expected !== code) {
+    if (typeof expected !== "string" || !expected) throw new HttpsError("failed-precondition", "NO_HANDOVER_CODE");
+    if (expected !== code) {
       tx.set(handoverRef, { attempts: FieldValue.increment(1) }, { merge: true });
       return { wrong: true, left: MAX_CODE_ATTEMPTS - attempts - 1 };
     }
@@ -314,6 +332,12 @@ export const riderCannotDeliver = onCall(async (request) => {
   const note = typeof request.data?.note === "string" ? request.data.note.trim().slice(0, 300) : "";
   return onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data }) => {
     if (data.status !== "out_for_delivery") throw new HttpsError("failed-precondition", "WRONG_STEP");
+    if (stageOf(data) === "returning") {
+      // A retry whose first answer was lost: same reason = already done.
+      const before = (data.cannotDeliver as { reason?: unknown } | undefined)?.reason;
+      if (before === reason) return { ok: true };
+      throw new HttpsError("failed-precondition", "WRONG_STEP");
+    }
     if (reason === "customer_unreachable") {
       const config = parseRiderConfig((await tx.get(db.doc(RIDER_CONFIG_DOC))).data());
       // Only once at the door: before "arrived" the full wait is left (a
@@ -329,6 +353,63 @@ export const riderCannotDeliver = onCall(async (request) => {
     });
     return { ok: true };
   });
+});
+
+/** Steps the rider app keeps offline (offline_queue.dart, PendingAction.kind). */
+export const QUEUED_STEP_KINDS = ["arrived", "deliver"] as const;
+/** A queued step's time may run this far ahead of the server clock. */
+const QUEUED_AT_SKEW_MS = 5 * 60_000;
+/** Older than this, the report is refused (the app drops it). */
+const QUEUED_AT_MAX_AGE_MS = 7 * 86_400_000;
+
+/** Validates riderReportStaleStep's {kind, queuedAt}. */
+export function parseStaleStep(raw: unknown, nowMs: number): { kind: string; queuedAtMs: number } {
+  const d = (raw ?? {}) as { kind?: unknown; queuedAt?: unknown };
+  if (typeof d.kind !== "string" || !(QUEUED_STEP_KINDS as readonly string[]).includes(d.kind)) {
+    throw new HttpsError("invalid-argument", "Invalid kind");
+  }
+  const at = d.queuedAt;
+  if (typeof at !== "number" || !Number.isFinite(at) || at > nowMs + QUEUED_AT_SKEW_MS || at < nowMs - QUEUED_AT_MAX_AGE_MS) {
+    throw new HttpsError("invalid-argument", "Invalid queuedAt");
+  }
+  return { kind: d.kind, queuedAtMs: Math.round(at) };
+}
+
+/**
+ * Request: {orderId, kind, queuedAt} (ms). A step the rider app queued
+ * offline ("arrived" / "deliver") expired before it could be sent (audit
+ * D-9): ops see `staleStep` on the order and an order event. Never changes
+ * the order's status or stage. A closed order (cancelled / delivered) is
+ * left alone: {ok: true, ignored: true}.
+ */
+export const riderReportStaleStep = onCall(async (request) => {
+  const rider = await requireRider(request);
+  const { kind, queuedAtMs } = parseStaleStep(request.data, Date.now());
+  const orderRef = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
+  const ignored = await db.runTransaction(async (tx) => {
+    const order = await tx.get(orderRef);
+    if (!order.exists || order.get("riderId") !== rider.id) {
+      throw new HttpsError("permission-denied", "NOT_YOUR_ORDER");
+    }
+    const status = order.get("status") as string;
+    if (status === "cancelled" || status === "delivered") return true;
+    const queuedAt = Timestamp.fromMillis(queuedAtMs);
+    tx.update(orderRef, {
+      staleStep: { kind, queuedAt, reportedAt: FieldValue.serverTimestamp(), riderId: rider.id },
+    });
+    // No `status` field: an order event with one pushes the customer (push.ts).
+    tx.create(orderRef.collection("events").doc(), {
+      type: "stale_step",
+      kind,
+      queuedAt,
+      createdAt: FieldValue.serverTimestamp(),
+      by: rider.id,
+      note: `Rider's offline "${kind}" step expired before it was sent`,
+    });
+    return false;
+  });
+  logLifecycle("order.rider", { orderId: orderRef.id, riderId: rider.id, step: `stale_${kind}`, ignored });
+  return ignored ? { ok: true, ignored: true } : { ok: true };
 });
 
 /**
