@@ -10,8 +10,30 @@ plugins {
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+    keystorePropertiesFile.withInputStream { keystoreProperties.load(it) }
 }
+// Release signing (Batch 6S D1/D7): every release build (dev, staging and
+// prod) needs a complete android/key.properties whose storeFile exists.
+// The only escape is -PallowDebugSigning=true (or the env var
+// ORG_GRADLE_PROJECT_allowDebugSigning=true), for local or CI test builds
+// that are never published: they are signed with the debug key. The escape
+// covers dev and staging only: a prod release always needs the upload key.
+def keystoreProblems = []
+if (!keystorePropertiesFile.exists()) {
+    keystoreProblems << 'android/key.properties is missing'
+} else {
+    ['storeFile', 'storePassword', 'keyAlias', 'keyPassword'].each { key ->
+        if (!keystoreProperties.getProperty(key)?.trim()) {
+            keystoreProblems << "android/key.properties has no ${key}"
+        }
+    }
+    def storePath = keystoreProperties.getProperty('storeFile')?.trim()
+    if (storePath && !file(storePath).exists()) {
+        keystoreProblems << 'the storeFile in android/key.properties does not exist'
+    }
+}
+def releaseKeystoreReady = keystoreProblems.isEmpty()
+def allowDebugSigning = (project.findProperty('allowDebugSigning') ?: 'false').toString().trim().toBoolean()
 
 android {
     namespace = 'com.zyppi.one'
@@ -36,7 +58,8 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 24
-        targetSdk = flutter.targetSdkVersion
+        // Pinned (Play target API level); was flutter.targetSdkVersion, also 36.
+        targetSdk = 36
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
@@ -64,36 +87,65 @@ android {
 
     signingConfigs {
         release {
-            keyAlias = keystoreProperties['keyAlias']
-            keyPassword = keystoreProperties['keyPassword']
-            storeFile = keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
-            storePassword = keystoreProperties['storePassword']
+            if (releaseKeystoreReady) {
+                keyAlias = keystoreProperties.getProperty('keyAlias').trim()
+                keyPassword = keystoreProperties.getProperty('keyPassword')
+                storeFile = file(keystoreProperties.getProperty('storeFile').trim())
+                storePassword = keystoreProperties.getProperty('storePassword')
+            }
         }
     }
 
     buildTypes {
         release {
-            // dev/staging release builds fall back to the debug keystore
-            // when key.properties doesn't exist (local testing). A prod
-            // release can't: see the taskGraph check below, so a missing
-            // keystore never yields a debug-signed Play build.
-            signingConfig = keystorePropertiesFile.exists()
+            // The upload key when key.properties is complete. Otherwise the
+            // debug key, which the taskGraph check below only lets through
+            // with -PallowDebugSigning=true.
+            signingConfig = releaseKeystoreReady
                 ? signingConfigs.release
                 : signingConfigs.debug
+            // A debug-signed test build is never published, so its R8
+            // mapping file is not uploaded to the Crashlytics project.
+            firebaseCrashlytics {
+                mappingFileUploadEnabled = releaseKeystoreReady
+            }
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
     }
 }
 
-// Play builds (prod release APK/AAB) must be signed with the upload key.
+// Every release build of this app (any flavor, APK or AAB) must be signed
+// with the upload key, so a missing or incomplete keystore can never yield a
+// debug-signed build by accident. -PallowDebugSigning=true lets dev and
+// staging release builds through; a prod release (including the all-flavor
+// assembleRelease/bundleRelease) always fails without the key. Debug builds
+// and `flutter test` are not affected.
 gradle.taskGraph.whenReady { graph ->
-    def prodRelease = graph.allTasks.any { it.name ==~ /(assemble|bundle|package)ProdRelease/ }
-    if (prodRelease && !keystorePropertiesFile.exists()) {
+    def releaseTasks = graph.allTasks.findAll {
+        it.project.path == project.path && it.name ==~ /(assemble|bundle|package|install)\w*Release/
+    }
+    if (releaseTasks.isEmpty() || releaseKeystoreReady) return
+    def prodReleaseTasks = releaseTasks.findAll { it.name.contains('ProdRelease') }
+    if (!prodReleaseTasks.isEmpty()) {
         throw new GradleException(
-            "android/key.properties is missing: a prod release must be signed with the " +
-            "upload key, not the debug key. See android/key.properties.example."
+            "Release signing: ${keystoreProblems.join('; ')}. A prod release " +
+            "(${prodReleaseTasks*.name.join(', ')}) must be signed with the upload key; " +
+            "-PallowDebugSigning=true does not apply to prod. See android/key.properties.example."
         )
     }
+    if (allowDebugSigning) {
+        logger.warn(
+            "WARNING: ${keystoreProblems.join('; ')}. -PallowDebugSigning=true: this release " +
+            "build is signed with the DEBUG key. Never publish it."
+        )
+        return
+    }
+    throw new GradleException(
+        "Release signing: ${keystoreProblems.join('; ')}. Every release build (dev, staging " +
+        "and prod) must be signed with the upload key: see android/key.properties.example. " +
+        "For a local or CI dev/staging test build that is never published, pass " +
+        "-PallowDebugSigning=true (flutter build apk --flavor staging ... -PallowDebugSigning=true)."
+    )
 }
 
 flutter {
@@ -104,9 +156,9 @@ dependencies {
     // Import the Firebase BoM
     implementation platform('com.google.firebase:firebase-bom:33.7.0')
     implementation("com.google.firebase:firebase-auth")
-    implementation "com.google.android.gms:play-services-maps:19.0.0"
-    // Native crash reporting + NDK symbol upload (deobfuscated Dart/Kotlin
-    // stack traces) for firebase_crashlytics.
+    // Crashlytics for JVM (Kotlin/Java) crashes; firebase_crashlytics
+    // reports Dart errors through it. This is not the -ndk artifact, so
+    // native (C/C++) crashes and NDK symbol upload are not covered.
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("com.google.firebase:firebase-analytics")
 }
