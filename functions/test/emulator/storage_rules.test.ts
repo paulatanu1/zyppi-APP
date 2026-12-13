@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RulesTestEnvironment, assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { getMetadata, ref, uploadBytes } from "firebase/storage";
+import { deleteObject, getMetadata, ref, uploadBytes } from "firebase/storage";
 import { afterAll, beforeAll, describe, it } from "vitest";
 
 // Needs the Storage emulator, which `npm test` doesn't start. Run with:
@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, it } from "vitest";
 //     "npx vitest run test/emulator/storage_rules.test.ts"
 const host = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
 
-describe.skipIf(!host)("storage.rules KYC folders", () => {
+describe.skipIf(!host)("storage.rules KYC folders and releases", () => {
   let env: RulesTestEnvironment;
   const jpg = new Uint8Array([0xff, 0xd8, 0xff]);
   const meta = { contentType: "image/jpeg" };
@@ -83,6 +83,27 @@ describe.skipIf(!host)("storage.rules KYC folders", () => {
     await assertFails(getMetadata(ref(staff, path)));
     await assertSucceeds(getMetadata(ref(user("shop1"), path)));
     await assertSucceeds(getMetadata(ref(ops, path)));
+  });
+
+  it("F2: anyone downloads seller / rider APKs; nobody writes them", async () => {
+    const apk = new Uint8Array([0x50, 0x4b, 0x03, 0x04]);
+    const apkMeta = { contentType: "application/vnd.android.package-archive" };
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await uploadBytes(ref(ctx.storage(), "releases/seller/12/zyppi-seller-1.3.0.apk"), apk, apkMeta);
+      await uploadBytes(ref(ctx.storage(), "releases/rider/latest.apk"), apk, apkMeta);
+      await uploadBytes(ref(ctx.storage(), "releases/customer/1/zyppi-customer-1.0.0.apk"), apk, apkMeta);
+    });
+    const anon = env.unauthenticatedContext().storage();
+    await assertSucceeds(getMetadata(ref(anon, "releases/seller/12/zyppi-seller-1.3.0.apk")));
+    await assertSucceeds(getMetadata(ref(anon, "releases/rider/latest.apk")));
+    // Only the two partner apps.
+    await assertFails(getMetadata(ref(anon, "releases/customer/1/zyppi-customer-1.0.0.apk")));
+    const boss = env.authenticatedContext("boss", { role: "super_admin", admin: true, firebase: { sign_in_provider: "password" } }).storage();
+    for (const s of [anon, user("ravi"), boss]) {
+      await assertFails(uploadBytes(ref(s, "releases/seller/latest.apk"), apk, apkMeta));
+      await assertFails(uploadBytes(ref(s, "releases/rider/99/zyppi-rider-9.9.9.apk"), apk, apkMeta));
+      await assertFails(deleteObject(ref(s, "releases/rider/latest.apk")));
+    }
   });
 
   it("refuses go-online selfies from guest sessions", async () => {

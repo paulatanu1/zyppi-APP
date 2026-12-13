@@ -814,6 +814,14 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // Website APK releases for the seller and rider apps (functions/src/
+    // shared/app_version.ts): the apps and the website read it; only
+    // adminPublishRelease / adminSetServerEnforce write it.
+    match /config/appReleases {
+      allow read: if true;
+      allow write: if false;
+    }
+
     // Who has which role (mirror of the claims, kept by adminSetRole).
     match /staff/{uid} {
       allow read: if isAdmin();

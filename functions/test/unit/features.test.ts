@@ -42,7 +42,7 @@ describe("applyFeaturesPatch", () => {
       minAppVersion: "1.4.0",
     });
     expect(next.payments).toEqual({ upi: true, card: false });
-    expect(next.maintenance).toEqual({ enabled: true, message: "Back at 6 pm" });
+    expect(next.maintenance).toEqual({ enabled: true, message: "Back at 6 pm", partners: false });
     expect(next.closedAreaIds).toEqual(["x", "y"]);
     expect(next.minAppVersion).toBe("1.4.0");
     expect(base.payments.card).toBe(true); // not mutated

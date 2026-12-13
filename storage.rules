@@ -135,6 +135,14 @@ service firebase.storage {
       allow delete: if catalogStaff();
     }
 
+    // Seller and rider APKs for the website (Batch 6S): anyone downloads
+    // them; only the release script (admin credentials) uploads, and
+    // adminPublishRelease copies latest.apk. No client writes.
+    match /releases/{app}/{file=**} {
+      allow read: if app in ['seller', 'rider'];
+      allow write: if false;
+    }
+
     match /catalog/{path=**} {
       allow read: if true;
       allow write: if catalogStaff()

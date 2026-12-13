@@ -13,6 +13,7 @@ import {
 import { STORE_GEOFENCE_M } from "../dispatch/pickups";
 import { requireRider } from "../dispatch/rider_auth";
 import { notifySeller } from "../marketplace/seller_notify";
+import { FINISHES_JOB } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { decodeClaimPhoto } from "../wallet/model";
 import { customerPoint, customerRef, earningRef, payReturnRider, releaseReturnRider, respondReturnOffer, returnIdOf, storePoint } from "./dispatch";
@@ -85,13 +86,14 @@ async function savePhotos(returnId: string, prefix: string, raw: unknown, requir
 
 /** Request: {returnId, accept}. */
 export const riderRespondReturnOffer = onCall(async (request) => {
-  const rider = await requireRider(request);
+  // Already routed to this rider (accept or decline): never gated (amendment (b)).
+  const rider = await requireRider(request, FINISHES_JOB);
   return respondReturnOffer(rider.id, request.data?.returnId, request.data?.accept);
 });
 
 /** Request: {returnId}. At the customer's door (within 200 m). */
 export const riderReturnReachedCustomer = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const r = await onMyReturn(rider.id, request.data?.returnId, async (tx, { ref, data, rider: me }) => {
     needStatus(data, ["assigned", "at_customer"]);
     const customer = await tx.get(customerRef(ref.id));
@@ -110,7 +112,7 @@ export const riderReturnReachedCustomer = onCall(async (request) => {
  * codes lock it (ops can still sort it out).
  */
 export const riderReturnPickedUp = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const returnId = returnIdOf(request.data?.returnId);
   const code = typeof request.data?.code === "string" ? request.data.code.trim() : "";
   if (!/^\d{4}$/.test(code)) throw new HttpsError("invalid-argument", "WRONG_CODE");
@@ -150,7 +152,7 @@ export const riderReturnPickedUp = onCall(async (request) => {
  * take it, and ops decides. The rider is still paid for the trip.
  */
 export const riderReturnMismatch = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const returnId = returnIdOf(request.data?.returnId);
   const note = typeof request.data?.note === "string" ? request.data.note.trim().slice(0, 300) : "";
   if (note.length < 3) throw new HttpsError("invalid-argument", "Say what doesn't match");
@@ -178,7 +180,7 @@ export const riderReturnMismatch = onCall(async (request) => {
  * return is cancelled. The rider is paid for the trip.
  */
 export const riderReturnNotHome = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const returnId = returnIdOf(request.data?.returnId);
   const out = await onMyReturn(rider.id, returnId, async (tx, { ref, data, rider: me }) => {
     needStatus(data, ["at_customer"]);
@@ -203,7 +205,7 @@ export const riderReturnNotHome = onCall(async (request) => {
 
 /** Request: {returnId}. At the store (within 150 m): the store is alerted. */
 export const riderReturnReachedStore = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const returnId = returnIdOf(request.data?.returnId);
   const data = await onMyReturn(rider.id, returnId, async (tx, { ref, data, rider: me }) => {
     needStatus(data, ["picked_up", "at_store"]);

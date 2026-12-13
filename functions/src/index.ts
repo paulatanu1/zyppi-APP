@@ -37,6 +37,7 @@ export { sellerDeleteAccount } from "./marketplace/seller_delete";
 export { onOrderEventCreated } from "./push";
 export { adminUpdateOrderStatus } from "./admin/orders";
 export { adminUpdateFeatures } from "./admin/features";
+export { adminPublishRelease, adminSetServerEnforce } from "./admin/releases";
 export { adminSetRole } from "./admin/staff";
 export {
   adminSaveServiceArea,

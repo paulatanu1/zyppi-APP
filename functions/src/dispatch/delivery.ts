@@ -1,6 +1,7 @@
 import { type DocumentSnapshot, FieldValue, Timestamp, type Transaction } from "firebase-admin/firestore";
 import { logLifecycle } from "../shared/log";
 import { HttpsError, onCall } from "firebase-functions/https";
+import { FINISHES_JOB } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { pushOrderCustomer } from "../push";
 import { creditRiderDelivery } from "./effects";
@@ -124,7 +125,7 @@ const POSITION_MAX_AGE_MS = 3 * 60_000;
  * already refused by riderPing); the seller is told the rider arrived.
  */
 export const riderReachedStore = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const res = await onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data, rider: r }) => {
     if (!["accepted", "at_store"].includes(stageOf(data))) throw new HttpsError("failed-precondition", "WRONG_STEP");
     const storeId = storeIdFor(data, request.data?.storeId);
@@ -192,7 +193,7 @@ export function completePickup(
  * pickup code (storeConfirmPickup), never by the rider alone.
  */
 export const riderPickUp = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   return onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data }) => {
     if (!["accepted", "at_store"].includes(stageOf(data))) throw new HttpsError("failed-precondition", "WRONG_STEP");
     const storeId = storeIdFor(data, request.data?.storeId);
@@ -231,7 +232,7 @@ export function judgeArrival(o: {
  * the customer; a far one still moves the rider's screen on.
  */
 export const riderArrived = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const res = await onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data, rider: r }) => {
     if (data.status !== "out_for_delivery") throw new HttpsError("failed-precondition", "WRONG_STEP");
     // After "can't deliver" (audit D-9 follow-up): a late, queued "arrived"
@@ -282,7 +283,7 @@ export const riderArrived = onCall(async (request) => {
  * cash. Delivers the order and credits the rider (counters, cash, pay, tip).
  */
 export const riderDeliver = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const code = typeof request.data?.code === "string" ? request.data.code.trim() : "";
   if (!/^\d{4}$/.test(code)) throw new HttpsError("invalid-argument", "WRONG_CODE");
   const outcome = await onMyOrder(rider.id, request.data?.orderId, async (tx, { order, data, rider: r }) => {
@@ -327,7 +328,7 @@ export const riderDeliver = onCall(async (request) => {
  * unreachable" only after waiting `waitMinutes` at the door (riderArrived).
  */
 export const riderCannotDeliver = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const reason = request.data?.reason;
   if (!(CANNOT_DELIVER_REASONS as readonly string[]).includes(reason)) {
     throw new HttpsError("invalid-argument", "Invalid reason");
@@ -386,7 +387,7 @@ export function parseStaleStep(raw: unknown, nowMs: number): { kind: string; que
  * left alone: {ok: true, ignored: true}.
  */
 export const riderReportStaleStep = onCall(async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const { kind, queuedAtMs } = parseStaleStep(request.data, Date.now());
   const orderRef = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
   const ignored = await db.runTransaction(async (tx) => {
@@ -435,7 +436,7 @@ export const FAILED_DELIVERY_ACTOR: Actor = { uid: "system:failed_delivery", rol
  * reversal) and the rider is paid for the trip (config.cancelledTripPercent).
  */
 export const riderReturnedToStore = onCall({ secrets: PAYU_SECRETS }, async (request) => {
-  const rider = await requireRider(request);
+  const rider = await requireRider(request, FINISHES_JOB);
   const orderId = orderIdOf(request.data?.orderId);
   let customerId = null as string | null; // set in the guard (inside the transaction)
   // Stop positions (Batch 3: private/ops) never change after checkout, so

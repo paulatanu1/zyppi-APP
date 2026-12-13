@@ -23,6 +23,7 @@ import {
   readAdjustment,
   readSpecialDiscount,
 } from "./pricing";
+import { sellerInboxRow } from "./seller_notify";
 import { requireSeller, sellerStoreId } from "./sellers";
 
 /**
@@ -64,7 +65,15 @@ async function writeListing(
   change: ListingChange,
   by: { uid: string; kind: "seller" | "staff"; reason: string | null },
   now: Date,
-): Promise<{ id: string; price: ListingPrice; before: Record<string, unknown> | null }> {
+): Promise<{
+  id: string;
+  price: ListingPrice;
+  before: Record<string, unknown> | null;
+  /** A money field changed (or the listing is new): a priceHistory row was added. */
+  moneyChanged: boolean;
+  /** For messages: "Toned Milk 1 L". */
+  label: string;
+}> {
   const id = listingIdFor(t.sellerId, t.areaId, t.variantId);
   const ref = db.collection(LISTINGS).doc(id);
   const [snap, product, seller] = await tx.getAll(
@@ -146,7 +155,19 @@ async function writeListing(
       at: FieldValue.serverTimestamp(),
     });
   }
-  return { id, price, before: snap.exists ? snap.data()! : null };
+  const label = [product.get("name"), variant.label].filter((x) => typeof x === "string" && x).join(" ");
+  return { id, price, before: snap.exists ? snap.data()! : null, moneyChanged, label };
+}
+
+/** ₹64 or ₹64.50. */
+export const rupees = (p: number) => `₹${p % 100 ? (p / 100).toFixed(2) : String(p / 100)}`;
+
+/** The seller inbox row when Zyppi staff change a listing's price. */
+export function priceChangedText(label: string, pricePaise: number) {
+  return {
+    title: "Price changed by Zyppi",
+    body: `${label || "A product"}: customers now pay ${rupees(pricePaise)}. See it in Products.`,
+  };
 }
 
 const paise = (v: unknown) => (v === undefined ? undefined : Number(v));
@@ -235,6 +256,16 @@ export async function adminSaveListingFor(actor: Actor, d: Record<string, unknow
     return await db.runTransaction(async (tx) => {
       const r = await writeListing(tx, t, change, { uid: actor.uid, kind: "staff", reason }, now);
       writeAudit(actor, { action: "listing.save", target: `${LISTINGS}/${r.id}`, before: r.before, after: { ...change, reason, ...r.price } }, tx);
+      // The seller app's listings update live; the inbox says why (§2.6). No push.
+      if (r.moneyChanged) {
+        tx.create(
+          db.collection(SELLERS).doc(sellerId).collection("inbox").doc(),
+          sellerInboxRow("price_changed", priceChangedText(r.label, r.price.pricePaise), "", {
+            productId: t.productId,
+            variantId: t.variantId,
+          }),
+        );
+      }
       return { id: r.id, ...r.price };
     });
   } catch (e) {
