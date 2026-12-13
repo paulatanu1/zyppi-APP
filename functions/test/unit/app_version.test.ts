@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertAgainstPrevious, downloadUrl, normalizeSha256, readPublishInput, releasePath } from "../../src/admin/releases";
+import { assertAgainstPrevious, customMetadataValue, downloadUrl, normalizeSha256, readPublishInput, releasePath } from "../../src/admin/releases";
 import { compareVersionNames, isAllowedReleaseUrl, parseAppReleases, versionCodeOf } from "../../src/shared/app_version";
 import { parseFeatures } from "../../src/shared/features";
 
@@ -139,6 +139,23 @@ describe("normalizeSha256", () => {
     expect(normalizeSha256("A".repeat(64))).toBe("a".repeat(64));
     expect(normalizeSha256("xyz")).toBe("");
     expect(normalizeSha256(undefined)).toBe("");
+  });
+});
+
+describe("customMetadataValue", () => {
+  it("finds sha256 / certSha256 whatever case the upload tool kept", () => {
+    expect(customMetadataValue({ sha256: "a", certSha256: "b" }, "certSha256")).toBe("b");
+    expect(customMetadataValue({ sha256: "a", certsha256: "b" }, "certSha256")).toBe("b");
+    expect(customMetadataValue({ SHA256: "a", CERTSHA256: "b" }, "sha256")).toBe("a");
+    expect(customMetadataValue({ SHA256: "a", CERTSHA256: "b" }, "certSha256")).toBe("b");
+  });
+
+  it("prefers the exact key, and is undefined when missing", () => {
+    expect(customMetadataValue({ certsha256: "lower", certSha256: "exact" }, "certSha256")).toBe("exact");
+    expect(customMetadataValue({ sha256: "a" }, "certSha256")).toBeUndefined();
+    expect(customMetadataValue(undefined, "sha256")).toBeUndefined();
+    expect(customMetadataValue(null, "sha256")).toBeUndefined();
+    expect(customMetadataValue("x", "sha256")).toBeUndefined();
   });
 });
 

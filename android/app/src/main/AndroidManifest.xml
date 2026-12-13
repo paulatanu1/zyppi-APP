@@ -10,6 +10,18 @@
         android:name="android.permission.ACCESS_BACKGROUND_LOCATION"
         tools:node="remove" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- No advertising ID (QA C-1): firebase-analytics / play-services-ads-
+         identifier merge these in; strip them so the build matches the
+         Data Safety form (see the adid meta-data in <application>). -->
+    <uses-permission
+        android:name="com.google.android.gms.permission.AD_ID"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_AD_ID"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION"
+        tools:node="remove" />
 
     <!-- PayU's screens lock to portrait and its OTP helper reads Wi-Fi
          state, which makes Play treat both as required hardware and hide
@@ -59,6 +71,11 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+        <!-- Firebase Analytics: no Advertising ID collection (Batch 6S
+             amendment 4), so the Data Safety form has no advertising ID. -->
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false" />
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

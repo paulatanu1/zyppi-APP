@@ -32,8 +32,12 @@ jobs:
         run: flutter test --flavor dev
 
   # Every push to main proves a release build still compiles and shrinks
-  # (R8 + the PayU keep rules). Staging, because a prod release needs the
-  # upload key, which CI doesn't have.
+  # (R8 + the PayU keep rules). CI has no upload key, and every release
+  # build now refuses to fall back to the debug key, so this test build
+  # opts in with -PallowDebugSigning=true. The artifact is debug-signed:
+  # never publish it. Always the staging flavor: build.gradle rejects the
+  # flag for prod, and skips the Crashlytics mapping upload for
+  # debug-signed builds.
   release-apk:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
@@ -54,7 +58,7 @@ jobs:
       - name: Build release APK
         run: |
           cp env/staging.example.json env/staging.json
-          flutter build apk --flavor staging --release --dart-define-from-file=env/staging.json
+          flutter build apk --flavor staging --release --dart-define-from-file=env/staging.json -PallowDebugSigning=true
 
       - uses: actions/upload-artifact@v5
         with:

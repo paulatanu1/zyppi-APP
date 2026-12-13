@@ -211,15 +211,29 @@ export interface CheckedApk {
   crc32c: string | null;
 }
 
+/**
+ * One custom-metadata value, with the key matched case-insensitively (exact
+ * key first). Upload tools differ on case: gsutil's x-goog-meta-* headers can
+ * arrive lowercased ("certsha256"), gcloud storage keeps "certSha256".
+ */
+export function customMetadataValue(metadata: unknown, key: string): unknown {
+  if (!metadata || typeof metadata !== "object") return undefined;
+  const m = metadata as Record<string, unknown>;
+  if (Object.prototype.hasOwnProperty.call(m, key)) return m[key];
+  const wanted = key.toLowerCase();
+  const found = Object.keys(m).find((k) => k.toLowerCase() === wanted);
+  return found === undefined ? undefined : m[found];
+}
+
 /** Reads and checks the uploaded object (exists, sha256, cert, size). */
 export async function checkApk(bucket: Bucket, path: string): Promise<CheckedApk> {
   const file = bucket.file(path);
   const [exists] = await file.exists();
   if (!exists) refuse("not-found", "APK_NOT_FOUND");
   const [meta] = await file.getMetadata();
-  const sha256 = normalizeSha256(meta.metadata?.sha256);
+  const sha256 = normalizeSha256(customMetadataValue(meta.metadata, "sha256"));
   if (!sha256) refuse("failed-precondition", "NO_SHA256");
-  const certSha256 = normalizeSha256(meta.metadata?.certSha256);
+  const certSha256 = normalizeSha256(customMetadataValue(meta.metadata, "certSha256"));
   if (!certSha256) refuse("failed-precondition", "NO_CERT_SHA256");
   const sizeBytes = Number(meta.size);
   if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) refuse("failed-precondition", "APK_EMPTY");
