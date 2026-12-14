@@ -320,7 +320,7 @@ export const settleIncentives = onSchedule(
  * fallback (this constant, ledgerOrderCounts and its call) in the first
  * functions release after this date.
  */
-export const INCENTIVE_LEDGER_FALLBACK_UNTIL = "2027-01-31";
+export const INCENTIVE_LEDGER_FALLBACK_UNTIL = "2026-12-22";
 
 /** Order rows per rider in a period's ledger (the pre-B7 count; QA D-4 fallback only). */
 async function ledgerOrderCounts(kind: OfferKind, period: string): Promise<Map<string, number>> {
