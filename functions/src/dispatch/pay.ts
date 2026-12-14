@@ -7,7 +7,7 @@ import { requireString } from "../shared/callable";
 import { db } from "../shared/firebase";
 import { requireRole } from "../shared/roles";
 import { RIDERS } from "../riders/model";
-import { EARNINGS, istDayAndWeek } from "./earnings";
+import { EARNINGS, RIDER_DAYS, addRiderTotals, istDayAndWeek } from "./earnings";
 import { requireRider } from "./rider_auth";
 
 /**
@@ -204,6 +204,7 @@ export const adminAdjustEarnings = onCall(async (request) => {
       earningsBalancePaise: FieldValue.increment(amount),
       earnedTotalPaise: FieldValue.increment(amount),
     });
+    addRiderTotals(tx, riderRef, { day, week }, { earnedPaise: amount });
     writeAudit(actor, { action: "rider.adjust", target: row.path, after: { amount, reason } }, tx);
   });
   return { ok: true };
@@ -280,6 +281,19 @@ export function endedPeriod(offer: Pick<RiderOffer, "kind" | "startDate" | "endD
   return lastSunday >= offer.startDate && lastWeek <= offer.endDate ? lastWeek : null;
 }
 
+/** The days a settled period covers: the day itself, or Monday–Sunday. */
+export function periodDays(kind: OfferKind, period: string): string[] {
+  if (kind === "daily_target") return [period];
+  const start = Date.parse(`${period}T00:00:00Z`);
+  return Array.from({ length: 7 }, (_, i) => new Date(start + i * 86_400_000).toISOString().slice(0, 10));
+}
+
+/** riders/{uid}/days/{day} (other `days` collections are stats). */
+export function isRiderDayPath(path: string): boolean {
+  const parts = path.split("/");
+  return parts.length === 4 && parts[0] === RIDERS && parts[2] === RIDER_DAYS;
+}
+
 /**
  * 00:15 India time: pays every rider who hit an incentive target in the
  * period that just ended. Idempotent (one ledger row per offer, period
@@ -288,53 +302,96 @@ export function endedPeriod(offer: Pick<RiderOffer, "kind" | "startDate" | "endD
 export const settleIncentives = onSchedule(
   { schedule: "15 0 * * *", timeZone: "Asia/Kolkata", timeoutSeconds: 300 },
   async () => {
-    const { day: today, week } = istDayAndWeek(new Date());
-    const offers = await db.collection(RIDER_OFFERS).where("active", "==", true).get();
-    for (const o of offers.docs) {
-      const offer = o.data() as RiderOffer;
-      const period = endedPeriod(offer, today, week);
-      if (!period) continue;
-      const field = offer.kind === "daily_target" ? "day" : "week";
-      const rows = await db
-        .collectionGroup(EARNINGS)
-        .where("type", "==", "order")
-        .where(field, "==", period)
-        .get();
-      const counts = new Map<string, number>();
-      for (const r of rows.docs) {
-        if (!isRiderLedgerPath(r.ref.path)) continue; // a seller's ledger row
-        const riderId = r.ref.parent.parent!.id;
-        counts.set(riderId, (counts.get(riderId) ?? 0) + 1);
-      }
-      for (const [riderId, n] of counts) {
-        if (n < offer.target) continue;
-        const riderRef = db.collection(RIDERS).doc(riderId);
-        const rider = await riderRef.get();
-        if (offer.serviceAreaIds.length && !offer.serviceAreaIds.includes(rider.get("serviceAreaId"))) continue;
-        const row = riderRef.collection(EARNINGS).doc(`incentive_${o.id}_${period}`);
-        try {
-          await db.runTransaction(async (tx) => {
-            if ((await tx.get(row)).exists) return;
-            const { day: d, week: w } = istDayAndWeek(new Date());
-            tx.create(row, {
-              type: "incentive",
-              offerId: o.id,
-              title: offer.title,
-              period,
-              amountPaise: offer.rewardPaise,
-              day: d,
-              week: w,
-              at: FieldValue.serverTimestamp(),
-            });
-            tx.update(riderRef, {
-              earningsBalancePaise: FieldValue.increment(offer.rewardPaise),
-              earnedTotalPaise: FieldValue.increment(offer.rewardPaise),
-            });
-          });
-        } catch (e) {
-          logger.error("incentive credit failed", { offer: o.id, riderId, e });
-        }
-      }
-    }
+    await settleIncentivesOn(new Date());
   },
 );
+
+/**
+ * Transition fallback (QA D-4). riders/{uid}/days.deliveries only counts
+ * deliveries from the B7 functions deploy on (plus what
+ * backfill-b7-rider-totals.ts rebuilt), so for a week after the deploy
+ * settleIncentivesOn also counts the period's order rows in the earnings
+ * ledger, the old way, and takes the larger count per rider. Up to and
+ * including this India day the fallback runs; after it, only day totals.
+ *
+ * Set it to the functions deploy day + 7 (IST) before deploying
+ * (scripts/README.md, gate 5). The value here is a safe placeholder:
+ * a later date only costs the old ledger reads for longer. REMOVE the
+ * fallback (this constant, ledgerOrderCounts and its call) in the first
+ * functions release after this date.
+ */
+export const INCENTIVE_LEDGER_FALLBACK_UNTIL = "2027-01-31";
+
+/** Order rows per rider in a period's ledger (the pre-B7 count; QA D-4 fallback only). */
+async function ledgerOrderCounts(kind: OfferKind, period: string): Promise<Map<string, number>> {
+  const field = kind === "daily_target" ? "day" : "week";
+  const rows = await db.collectionGroup(EARNINGS).where("type", "==", "order").where(field, "==", period).get();
+  const counts = new Map<string, number>();
+  for (const r of rows.docs) {
+    if (!isRiderLedgerPath(r.ref.path)) continue; // a seller's ledger row
+    const riderId = r.ref.parent.parent!.id;
+    counts.set(riderId, (counts.get(riderId) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/** settleIncentives' work for the periods that ended by `now` (tests call it). */
+export async function settleIncentivesOn(
+  now: Date,
+  opts: { ledgerFallbackUntil?: string } = {},
+): Promise<void> {
+  const { day: today, week } = istDayAndWeek(now);
+  const fallback = today <= (opts.ledgerFallbackUntil ?? INCENTIVE_LEDGER_FALLBACK_UNTIL);
+  const offers = await db.collection(RIDER_OFFERS).where("active", "==", true).get();
+  for (const o of offers.docs) {
+    const offer = o.data() as RiderOffer;
+    const period = endedPeriod(offer, today, week);
+    if (!period) continue;
+    // Deliveries per rider from riders/{uid}/days (addRiderTotals), not
+    // a scan of every ledger row of the period (B7-9, audit F10).
+    const rows = await db.collectionGroup(RIDER_DAYS).where("day", "in", periodDays(offer.kind, period)).get();
+    const counts = new Map<string, number>();
+    for (const r of rows.docs) {
+      if (!isRiderDayPath(r.ref.path)) continue; // stats/daily/days, stats/areas/days
+      const n = r.get("deliveries");
+      if (typeof n !== "number" || n <= 0) continue;
+      const riderId = r.ref.parent.parent!.id;
+      counts.set(riderId, (counts.get(riderId) ?? 0) + n);
+    }
+    if (fallback) {
+      for (const [riderId, n] of await ledgerOrderCounts(offer.kind, period)) {
+        counts.set(riderId, Math.max(counts.get(riderId) ?? 0, n));
+      }
+    }
+    for (const [riderId, n] of counts) {
+      if (n < offer.target) continue;
+      const riderRef = db.collection(RIDERS).doc(riderId);
+      const rider = await riderRef.get();
+      if (offer.serviceAreaIds.length && !offer.serviceAreaIds.includes(rider.get("serviceAreaId"))) continue;
+      const row = riderRef.collection(EARNINGS).doc(`incentive_${o.id}_${period}`);
+      try {
+        await db.runTransaction(async (tx) => {
+          if ((await tx.get(row)).exists) return;
+          const { day: d, week: w } = istDayAndWeek(new Date());
+          tx.create(row, {
+            type: "incentive",
+            offerId: o.id,
+            title: offer.title,
+            period,
+            amountPaise: offer.rewardPaise,
+            day: d,
+            week: w,
+            at: FieldValue.serverTimestamp(),
+          });
+          tx.update(riderRef, {
+            earningsBalancePaise: FieldValue.increment(offer.rewardPaise),
+            earnedTotalPaise: FieldValue.increment(offer.rewardPaise),
+          });
+          addRiderTotals(tx, riderRef, { day: d, week: w }, { earnedPaise: offer.rewardPaise });
+        });
+      } catch (e) {
+        logger.error("incentive credit failed", { offer: o.id, riderId, e });
+      }
+    }
+  }
+}

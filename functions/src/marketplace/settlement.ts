@@ -8,6 +8,7 @@ import { writeAudit } from "../shared/audit";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
 import { MARKETPLACE_CONFIG_DOC, SELLERS, ZYPPI_SELLER_ID } from "./model";
+import { rerankQueuedSellers } from "./offers_sync";
 import { EVENTS, EVENT_MARKER_TTL_MS, STATS } from "../stats/model";
 import { PERIODS, openPeriod, readPlan } from "./periods";
 import { notifySeller } from "./seller_notify";
@@ -436,17 +437,25 @@ export async function returnSellerItem(actor: Actor, data: Record<string, unknow
 
 /**
  * 00:30 India time, once a day: releases held earnings, renews
- * subscriptions and updates their status, sends renewal reminders, and
- * pauses sellers whose FSSAI licence expired.
+ * subscriptions and updates their status, sends renewal reminders,
+ * pauses sellers whose FSSAI licence expired, and re-ranks the offers of
+ * sellers whose rating / stats moved during the day (Batch 7, D1).
  */
 export const sellerDaily = onSchedule(
   { schedule: "30 0 * * *", timeZone: "Asia/Kolkata", timeoutSeconds: 540 },
   async () => {
+    const started = Date.now();
     await repairSellerCredits();
     await releaseHeld();
     await subscriptionsAndLicences();
+    // Last, within what's left of the 540 s timeout (measured from this
+    // run's start, not the re-rank's: QA D-7); the rest waits a night.
+    await rerankQueuedSellers({ deadlineMs: started + SELLER_DAILY_RERANK_DEADLINE_MS });
   },
 );
+
+/** sellerDaily stops starting re-rank work this long after it began (timeout 540 s, 60 s spare). */
+export const SELLER_DAILY_RERANK_DEADLINE_MS = 480_000;
 
 /** How far back the daily repair looks (it runs daily; the rest is overlap). */
 export const REPAIR_LOOKBACK_MS = 3 * 86_400_000;

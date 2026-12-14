@@ -87,12 +87,18 @@ service firebase.storage {
 
     // Product photos a seller submits (productRequests): public like the
     // catalog; only that seller's logins upload into its folder.
+    // Create-only (Batch 7, B7-8): the Seller app names each photo by the
+    // time ({millis}.jpg; .webp from the WebP build), so a file never
+    // changes and can be cached for a year; nothing is overwritten.
     match /sellers/{sellerId}/products/{file} {
       allow read: if true;
-      allow create, update: if request.auth != null
+      allow create: if request.auth != null
         && request.auth.token.get('sellerId', '') == sellerId
+        && resource == null
+        && file.matches('^[0-9]{10,16}[.](jpg|jpeg|png|webp)$')
         && request.resource.size < 3 * 1024 * 1024
         && request.resource.contentType.matches('image/.*');
+      allow update: if false;
       allow delete: if false;
     }
 

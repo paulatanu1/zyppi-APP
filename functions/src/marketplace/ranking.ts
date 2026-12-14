@@ -112,3 +112,46 @@ export function rankOffers<T extends RankInput>(offers: T[], cfg: MarketplaceCon
         a.id.localeCompare(b.id),
     );
 }
+
+/** What sellerRankKey reads (offers.ts SellerLite has all of it). */
+export interface RankKeyInput {
+  name: string;
+  status: string;
+  model: string;
+  fulfilment: string;
+  ratingAvg: number;
+  ratingCount: number;
+  orders: number;
+  badOrders: number;
+  subscriptionStatus: string | null;
+  licenceExpired: boolean;
+  online: boolean;
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Everything about a seller that can change their offers, coarsened so an
+ * ordinary order doesn't (audit B7-1, decision D1): the Bayesian rating
+ * and reliability (1 − badRate) to 0.01, the star rating customers see
+ * (one decimal), and status / online / subscription / fulfilment /
+ * licence / name exactly. `stats.orders` going up with no bad orders
+ * leaves the reliability at 1.00, so it changes nothing here. The nightly
+ * re-rank (sellerDaily → rerankQueuedSellers) applies the exact values,
+ * including `ratingCount` on the offer docs. Null for no seller.
+ */
+export function sellerRankKey(s: RankKeyInput | undefined, cfg: MarketplaceConfig): string | null {
+  if (!s) return null;
+  return JSON.stringify([
+    s.name,
+    s.status,
+    s.model,
+    s.fulfilment,
+    s.subscriptionStatus,
+    s.licenceExpired,
+    s.online,
+    round2(bayesRating(s.ratingAvg, s.ratingCount, cfg)),
+    round2(1 - badRate(s.orders, s.badOrders)),
+    Math.round(s.ratingAvg * 10) / 10,
+  ]);
+}

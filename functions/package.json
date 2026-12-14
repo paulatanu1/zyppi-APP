@@ -10,7 +10,7 @@
     "build:watch": "tsc --watch",
     "test": "firebase emulators:exec --only auth,firestore --project demo-zyppi \"vitest run\"",
     "test:unit": "vitest run test/unit",
-    "test:storage": "firebase emulators:exec --only storage,firestore,auth --project demo-zyppi \"vitest run test/emulator/storage_rules.test.ts test/emulator/releases_storage.test.ts\"",
+    "test:storage": "firebase emulators:exec --only storage,firestore,auth --project demo-zyppi \"vitest run test/emulator/storage_rules.test.ts test/emulator/releases_storage.test.ts test/emulator/selfie_cleanup_storage.test.ts\"",
     "seed": "tsx scripts/seed.ts",
     "seed:support": "tsx scripts/seed-support-kb.ts",
     "smoke:support": "tsx scripts/support-smoke.ts",
@@ -24,6 +24,8 @@
     "migrate-b3-orders": "tsx scripts/migrate-b3-orders.ts",
     "migrate-b3-sellers": "tsx scripts/migrate-b3-sellers.ts",
     "migrate-b3-riders": "tsx scripts/migrate-b3-riders.ts",
+    "backfill-b7-presence": "tsx scripts/backfill-b7-presence.ts",
+    "backfill-b7-rider-totals": "tsx scripts/backfill-b7-rider-totals.ts",
     "publish-legal": "tsx scripts/publish-legal.ts",
     "optimize-images": "tsx scripts/optimize-images.ts"
   },
