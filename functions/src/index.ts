@@ -126,6 +126,7 @@ export {
   weeklyRiderSettlement,
 } from "./dispatch/pay";
 export { riderBookSlot, riderCancelSlot } from "./dispatch/gigs";
+export { purgeDutySelfies } from "./dispatch/selfie_cleanup";
 export { rateRider } from "./dispatch/rating";
 export { adminAnnounceToRiders } from "./dispatch/announce";
 export { onSupportMessageCreated } from "./support/bot";

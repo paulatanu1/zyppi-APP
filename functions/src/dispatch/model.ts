@@ -283,6 +283,133 @@ export function judgePing(o: {
   return "pending";
 }
 
+/** yyyy-mm-dd India time, and the Monday of that week. */
+export function istDayAndWeek(at: Date): { day: string; week: string } {
+  const ist = new Date(at.getTime() + 330 * 60_000);
+  const day = ist.toISOString().slice(0, 10);
+  const dow = (ist.getUTCDay() + 6) % 7; // Monday = 0
+  const week = new Date(ist.getTime() - dow * 86_400_000).toISOString().slice(0, 10);
+  return { day, week };
+}
+
+/** Rider summaries: riders/{uid}/days/{day}, weeks/{monday}, months/{yyyy-mm} (B7-7). */
+export const RIDER_DAYS = "days";
+export const RIDER_WEEKS = "weeks";
+export const RIDER_MONTHS = "months";
+
+/**
+ * The presence fields dispatch's free-rider query filters on with
+ * `== null` (B7-2). A missing field doesn't match, so riderSetOnline and
+ * scripts/backfill-b7-presence.ts write explicit nulls.
+ */
+export const FREE_PRESENCE_FIELDS = ["activeOrderId", "offerOrderId", "activeReturnId", "offerReturnId"] as const;
+
+// ------------------------------------------------------- ping write-skip (B7-3)
+
+/** An idle rider who moved less than this since the saved position isn't written. */
+export const IDLE_MOVE_M = 25;
+/** Longest an idle, still rider goes without a position write (decision D3). */
+export const IDLE_HEARTBEAT_MAX_MS = 240_000;
+/** Old rider APKs ping an idle rider every 60 s (rider duty_controller.dart). */
+export const IDLE_PING_GAP_MS = 60_000;
+/**
+ * How far the window stays under `pingFreshSeconds` for an old APK: one
+ * 60 s app ping gap, 10 s for a late ping or a slow network, and 30 s
+ * spare for clock skew (QA D-2).
+ */
+export const IDLE_HEARTBEAT_MARGIN_MS = 100_000;
+/** How far the window stays under the new rider app's own heartbeat. */
+export const IDLE_CLIENT_HEARTBEAT_SPARE_MS = 30_000;
+
+/**
+ * The new rider app's idle heartbeat for `pingFreshSeconds` (QA R2):
+ * clamp(fresh − 50 s, 60 s, 250 s). Mirrors `idleHeartbeatFor` in the
+ * rider app's duty_controller.dart; keep the two in step.
+ */
+export function clientIdleHeartbeatMs(pingFreshSeconds: number): number {
+  return Math.min(250_000, Math.max(60_000, pingFreshSeconds * 1000 - 50_000));
+}
+
+/**
+ * How long an idle rider's saved position may go unwritten:
+ * min(240 s, pingFreshSeconds − 100 s, clientHeartbeat(fresh) − 30 s),
+ * never below 0.
+ *
+ * Margins:
+ * - Old APK (pings every 60 s): the last write before a skip run is at
+ *   most window + 60 s old, + 10 s for a late ping = window + 70 s, which
+ *   is at most pingFreshSeconds − 30 s, so pickRider (which drops
+ *   positions older than pingFreshSeconds) still sees the rider as fresh
+ *   with 30 s to spare.
+ * - New app (heartbeat clamp(fresh − 50 s, 60 s, 250 s)): the window is at
+ *   least 30 s below that heartbeat for every fresh value 60–900, so each
+ *   heartbeat the app sends is written, even if it arrives 30 s early.
+ *
+ * 200 s at pingFreshSeconds 300 (D3); 80 s at the default 180; 0 (never
+ * skip) at 100 or less.
+ */
+export function idleHeartbeatMs(pingFreshSeconds: number): number {
+  return Math.max(
+    0,
+    Math.min(
+      IDLE_HEARTBEAT_MAX_MS,
+      pingFreshSeconds * 1000 - IDLE_HEARTBEAT_MARGIN_MS,
+      clientIdleHeartbeatMs(pingFreshSeconds) - IDLE_CLIENT_HEARTBEAT_SPARE_MS,
+    ),
+  );
+}
+
+/**
+ * riderPing may answer without writing (B7-3): the rider holds no order
+ * or return, nothing else is waiting to be written (a pending fix, a slot
+ * check), moved under IDLE_MOVE_M since the saved position, and that
+ * position is younger than the heartbeat.
+ */
+export function idlePingSkippable(o: {
+  busy: boolean;
+  prev: Point | null;
+  next: Point;
+  posAtMs: number | null;
+  nowMs: number;
+  heartbeatMs: number;
+  pending: boolean;
+  slotDue: boolean;
+}): boolean {
+  if (o.busy || o.pending || o.slotDue || !o.prev || o.posAtMs == null || o.heartbeatMs <= 0) return false;
+  return distanceM(o.prev, o.next) < IDLE_MOVE_M && o.nowMs - o.posAtMs < o.heartbeatMs;
+}
+
+/** On a delivery, a tracking write is skipped under this move… */
+export const TRACK_MOVE_M = 15;
+/** …unless the last one is this old (the customer's map still ticks). */
+export const TRACK_MAX_GAP_MS = 60_000;
+
+/** The customer's tracking/live doc needn't be rewritten for this fix. */
+export function trackingSkippable(last: (Point & { atMs: number }) | null, next: Point, nowMs: number): boolean {
+  if (!last) return false;
+  return distanceM(last, next) < TRACK_MOVE_M && nowMs - last.atMs < TRACK_MAX_GAP_MS;
+}
+
+/**
+ * presence.drop: the active order's drop point, saved by riderPing once
+ * the order is out for delivery (so later pings don't read the order),
+ * with the last tracking write. Cleared when the order is delivered,
+ * released or reassigned (effects.ts). Null unless it is for `orderId`.
+ */
+export function readDrop(
+  raw: unknown,
+  orderId: string,
+): (Point & { last: (Point & { atMs: number }) | null }) | null {
+  const d = (raw ?? {}) as Record<string, unknown>;
+  if (d.orderId !== orderId || !isPoint({ lat: d.lat, lng: d.lng })) return null;
+  const at = d.tAt as { toMillis?: () => number } | null | undefined;
+  const last =
+    isPoint({ lat: d.tLat, lng: d.tLng }) && typeof at?.toMillis === "function"
+      ? { lat: d.tLat as number, lng: d.tLng as number, atMs: at.toMillis() }
+      : null;
+  return { lat: d.lat as number, lng: d.lng as number, last };
+}
+
 /** When the rider's position was last accepted (posAt; older docs: the heartbeat `at`). */
 export function positionAtMs(presence: Record<string, unknown>): number | null {
   for (const v of [presence.posAt, presence.at]) {

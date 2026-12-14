@@ -13,6 +13,7 @@ import { pickupPoint } from "./earnings";
 import {
   type Candidate,
   type DispatchState,
+  FREE_PRESENCE_FIELDS,
   OFFERS,
   RIDER_CONFIG_DOC,
   distanceM,
@@ -45,6 +46,46 @@ export function candidateFrom(id: string, d: Record<string, unknown>): Candidate
     inSlot: (ms(p.slotEndsAt) ?? 0) > Date.now(),
     codBalancePaise: typeof d.codBalancePaise === "number" ? d.codBalancePaise : 0,
   };
+}
+
+/** Riders whose pick turned out stale (busy since the query) before giving up. */
+const PICK_RECHECKS = 3;
+
+/**
+ * Online, approved riders in the area with no order or return, held or
+ * offered. `== null` doesn't match a missing field: riderSetOnline writes
+ * the four as null (FREE_PRESENCE_FIELDS) and
+ * scripts/backfill-b7-presence.ts filled older docs (firestore.indexes.json).
+ */
+export { FREE_PRESENCE_FIELDS };
+
+export function freeRiders(serviceAreaId: string) {
+  return db
+    .collection(RIDERS)
+    .where("serviceAreaId", "==", serviceAreaId)
+    .where("status", "==", "approved")
+    .where("presence.online", "==", true)
+    .where("presence.activeOrderId", "==", null)
+    .where("presence.offerOrderId", "==", null)
+    .where("presence.activeReturnId", "==", null)
+    .where("presence.offerReturnId", "==", null)
+    .limit(100);
+}
+
+/** The picked rider, as read in the transaction, can still take the order. */
+export function stillPickable(
+  fresh: FirebaseFirestore.DocumentSnapshot,
+  areaId: string,
+  store: Parameters<typeof pickRider>[1],
+  config: Parameters<typeof pickRider>[2],
+  tried: readonly string[],
+  nowMs: number,
+  cash: Parameters<typeof pickRider>[5],
+): boolean {
+  const d = fresh.data();
+  if (!d || d.status !== "approved" || d.serviceAreaId !== areaId) return false;
+  if ((d.presence as Record<string, unknown> | undefined)?.online !== true) return false;
+  return pickRider([candidateFrom(fresh.id, d)], store, config, tried, nowMs, cash) !== null;
 }
 
 interface Offered {
@@ -82,28 +123,36 @@ export async function offerOrder(orderId: string, nowMs = Date.now()): Promise<O
     const cod = (o.payment as { method?: string } | undefined)?.method === "Cash on delivery";
     // The wallet may have paid part of a cash order.
     const collectPaise = cod ? cashToCollect(o) : 0;
-    const riders = await tx.get(
-      db
-        .collection(RIDERS)
-        .where("serviceAreaId", "==", o.serviceAreaId ?? "")
-        .where("status", "==", "approved")
-        .where("presence.online", "==", true)
-        .limit(100),
-    );
-    const pick =
-      tried.length < config.dispatch.maxOffers && store
-        ? pickRider(riders.docs.map((r) => candidateFrom(r.id, r.data())), store, config.dispatch, tried, nowMs, {
-            collectPaise,
-            cashLimitPaise: config.cashLimitPaise,
-          })
-        : null;
+    const areaId = (o.serviceAreaId as string | undefined) ?? "";
+    const cash = { collectPaise, cashLimitPaise: config.cashLimitPaise };
+    let pick: ReturnType<typeof pickRider> = null;
+    let riderDoc: FirebaseFirestore.DocumentSnapshot | null = null;
+    if (tried.length < config.dispatch.maxOffers && store) {
+      // Free riders only, read outside the transaction (B7-2): pings write
+      // these docs all the time, and a 100-doc read set made every offer
+      // contend with them. The pick alone is re-read in the transaction
+      // and re-checked, so two orders can't both offer to one rider.
+      const candidates = (await freeRiders(areaId).get()).docs.map((r) => candidateFrom(r.id, r.data()));
+      const skip = [...tried];
+      for (let i = 0; i < PICK_RECHECKS && !pick; i++) {
+        const next = pickRider(candidates, store, config.dispatch, skip, nowMs, cash);
+        if (!next) break;
+        const fresh = await tx.get(db.collection(RIDERS).doc(next.uid));
+        if (stillPickable(fresh, areaId, store, config.dispatch, skip, nowMs, cash)) {
+          pick = next;
+          riderDoc = fresh;
+        } else skip.push(next.uid);
+      }
+    }
 
     // Writes from here on.
     if (offer?.riderId) withdrawOffer(tx, orderId, offer.riderId);
     if (!pick) {
+      // `attempts` spaces out the sweep's retries (sweepRetryDue).
+      const attempts = ((o.dispatch as { attempts?: number } | undefined)?.attempts ?? 0) + 1;
       tx.update(orderRef, {
         offer: FieldValue.delete(),
-        dispatch: { state: "unassigned", tried, updatedAt: FieldValue.serverTimestamp() },
+        dispatch: { state: "unassigned", tried, attempts, updatedAt: FieldValue.serverTimestamp() },
       });
       return null;
     }
@@ -117,7 +166,7 @@ export async function offerOrder(orderId: string, nowMs = Date.now()): Promise<O
       offer: { riderId: pick.uid, expiresAt, at: FieldValue.serverTimestamp() },
       dispatch: { state: "offered", tried: [...tried, pick.uid], updatedAt: FieldValue.serverTimestamp() },
     });
-    const riderDoc = riders.docs.find((r) => r.id === pick.uid)!;
+    if (!riderDoc) throw new Error("picked rider not read");
     tx.update(riderDoc.ref, { "presence.offerOrderId": orderId });
     tx.set(riderDoc.ref.collection(OFFERS).doc(orderId), {
       orderId,
@@ -267,7 +316,8 @@ export const dispatchSweep = onSchedule({ schedule: "every 1 minutes", timeoutSe
       .limit(100)
       .get(),
   ]);
-  for (const o of [...expired.docs, ...waiting.docs]) {
+  const due = [...expired.docs, ...waiting.docs.filter((o) => sweepRetryDue(o.get("dispatch"), now.toMillis()))];
+  for (const o of due) {
     if (!OPEN.includes(o.get("status") as string)) continue;
     try {
       await offerOrder(o.id, now.toMillis());
@@ -302,6 +352,27 @@ export const dispatchSweep = onSchedule({ schedule: "every 1 minutes", timeoutSe
     await r.ref.update({ "presence.online": false, "presence.offlineReason": "no_signal" });
   }
 });
+
+/** Longest wait between the sweep's retries of one waiting order. */
+export const SWEEP_MAX_BACKOFF_MS = 5 * 60_000;
+/** The sweep runs every minute; a retry a few seconds early still counts. */
+const SWEEP_SLACK_MS = 5_000;
+
+/**
+ * Whether the minute sweep should retry a waiting order now (B7-2): after
+ * its n-th failed attempt it waits min(1 min × 2^(n−1), 5 min), so an
+ * order nobody can take costs a few attempts an hour, not 60. A rider
+ * coming online or ending a break retries at once (dispatchWaiting).
+ * Orders without the fields (older, or set unassigned by ops) are due.
+ */
+export function sweepRetryDue(dispatch: unknown, nowMs: number): boolean {
+  const d = (dispatch ?? {}) as { attempts?: unknown; updatedAt?: unknown };
+  const lastMs = ms(d.updatedAt);
+  const attempts = typeof d.attempts === "number" && d.attempts > 0 ? Math.floor(d.attempts) : 0;
+  if (lastMs == null || attempts === 0) return true;
+  const waitMs = Math.min(60_000 * 2 ** Math.min(attempts - 1, 10), SWEEP_MAX_BACKOFF_MS);
+  return nowMs - lastMs >= waitMs - SWEEP_SLACK_MS;
+}
 
 /** One alert per silence: none yet, or the last one predates the last ping. */
 export function silentAlertDue(alertedAtMs: number, lastPingMs: number): boolean {

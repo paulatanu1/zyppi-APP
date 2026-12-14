@@ -7,7 +7,11 @@ import {
   type RiderConfig,
   distanceM,
   earningFor,
+  RIDER_DAYS,
+  RIDER_MONTHS,
+  RIDER_WEEKS,
   isPoint,
+  istDayAndWeek,
   parseRiderConfig,
 } from "./model";
 import { type PickupStop, routeDistanceM } from "./pickups";
@@ -15,13 +19,34 @@ import { type OpsData, opsRef, stopPoint } from "../orders/ops";
 
 export const EARNINGS = "earnings";
 
-/** yyyy-mm-dd India time, and the Monday of that week. */
-export function istDayAndWeek(at: Date): { day: string; week: string } {
-  const ist = new Date(at.getTime() + 330 * 60_000);
-  const day = ist.toISOString().slice(0, 10);
-  const dow = (ist.getUTCDay() + 6) % 7; // Monday = 0
-  const week = new Date(ist.getTime() - dow * 86_400_000).toISOString().slice(0, 10);
-  return { day, week };
+// Pure, in model.ts (scripts import them without initialising Firebase).
+export { RIDER_DAYS, RIDER_MONTHS, RIDER_WEEKS, istDayAndWeek } from "./model";
+
+type SetWriter = { set(ref: DocumentReference, data: FirebaseFirestore.DocumentData, options: FirebaseFirestore.SetOptions): unknown };
+
+/**
+ * Adds a ledger credit to the rider's day, week (Monday) and month
+ * (yyyy-mm) totals: `earnedPaise` (every earnings row's amountPaise, so
+ * adjustments can be negative) and `deliveries` (rows of type "order",
+ * what delivery incentives count: settleIncentives). Call it wherever an
+ * earnings row is written, in the same transaction, with the row's own
+ * day / week. scripts/backfill-b7-rider-totals.ts rebuilds them from the
+ * ledger.
+ */
+export function addRiderTotals(
+  w: SetWriter,
+  riderRef: DocumentReference,
+  at: { day: string; week: string },
+  add: { earnedPaise: number; deliveries?: number },
+): void {
+  const inc = {
+    earnedPaise: FieldValue.increment(add.earnedPaise),
+    ...(add.deliveries ? { deliveries: FieldValue.increment(add.deliveries) } : {}),
+  };
+  const month = at.day.slice(0, 7);
+  w.set(riderRef.collection(RIDER_DAYS).doc(at.day), { day: at.day, week: at.week, ...inc }, { merge: true });
+  w.set(riderRef.collection(RIDER_WEEKS).doc(at.week), { week: at.week, ...inc }, { merge: true });
+  w.set(riderRef.collection(RIDER_MONTHS).doc(month), { month, ...inc }, { merge: true });
 }
 
 /**
@@ -138,6 +163,7 @@ export async function prepareCancelledTrip(
       { earningsBalancePaise: FieldValue.increment(amount), earnedTotalPaise: FieldValue.increment(amount) },
       { merge: true },
     );
+    addRiderTotals(tx, riderRef, { day, week }, { earnedPaise: amount });
     return amount;
   };
 }
@@ -182,6 +208,7 @@ export async function deliveryEarning(
   }
   tx.update(orderRef, { riderEarning: { totalPaise: pay.totalPaise, tipPaise: tip, distanceM: pay.distanceM } });
   const total = pay.totalPaise + tip;
+  addRiderTotals(tx, rider.ref, { day, week }, { earnedPaise: total, deliveries: 1 });
   return {
     earningsBalancePaise: FieldValue.increment(total),
     earnedTotalPaise: FieldValue.increment(total),

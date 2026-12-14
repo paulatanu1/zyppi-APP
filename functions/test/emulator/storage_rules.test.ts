@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RulesTestEnvironment, assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { deleteObject, getMetadata, ref, uploadBytes } from "firebase/storage";
+import { deleteObject, getMetadata, ref, updateMetadata, uploadBytes } from "firebase/storage";
 import { afterAll, beforeAll, describe, it } from "vitest";
 
 // Needs the Storage emulator, which `npm test` doesn't start. Run with:
@@ -110,5 +110,18 @@ describe.skipIf(!host)("storage.rules KYC folders and releases", () => {
     await assertFails(uploadBytes(ref(user("guest", "anonymous"), "riders/guest/duty/1732262400000.jpg"), jpg, meta));
     await assertSucceeds(uploadBytes(ref(user("ravi"), "riders/ravi/duty/1732262400000.jpg"), jpg, meta));
     await assertFails(uploadBytes(ref(user("ravi"), "riders/ravi/duty/1732262400000.jpg"), jpg, meta));
+  });
+
+  // Batch 7 (B7-8): product photos are create-only, named {millis}.ext.
+  it("takes a seller's product photo once, named as the Seller app names it; never overwrites", async () => {
+    const shop = env.authenticatedContext("owner-s1", { sellerId: "s1", firebase: { sign_in_provider: "password" } }).storage();
+    await assertSucceeds(uploadBytes(ref(shop, "sellers/s1/products/1732262400000.jpg"), jpg, meta));
+    await assertSucceeds(uploadBytes(ref(shop, "sellers/s1/products/1732262400001.webp"), jpg, { contentType: "image/webp" }));
+    await assertFails(uploadBytes(ref(shop, "sellers/s1/products/1732262400000.jpg"), jpg, meta));
+    await assertFails(updateMetadata(ref(shop, "sellers/s1/products/1732262400000.jpg"), { cacheControl: "no-store" }));
+    await assertFails(uploadBytes(ref(shop, "sellers/s1/products/photo.jpg"), jpg, meta));
+    await assertFails(uploadBytes(ref(shop, "sellers/s1/products/1732262400002.gif"), jpg, { contentType: "image/gif" }));
+    await assertFails(uploadBytes(ref(shop, "sellers/s2/products/1732262400003.jpg"), jpg, meta));
+    await assertSucceeds(getMetadata(ref(env.unauthenticatedContext().storage(), "sellers/s1/products/1732262400000.jpg")));
   });
 });

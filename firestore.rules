@@ -103,8 +103,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // One product by id: public. Listing / querying the catalogue needs a
+    // signed-in session (Batch 7, D2): a script looping full lists can't
+    // run up the read bill anonymously. Every customer build signs in
+    // (Google / email, or the old guest = anonymous auth) before any list.
     match /products/{id} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if signedIn();
       allow write: if false;
     }
 
@@ -643,6 +648,16 @@ service cloud.firestore {
         allow read: if isOwner(uid) || hasRole(['ops', 'finance']);
         allow write: if false;
       }
+      // Pocket totals per week (Monday) and month (functions
+      // addRiderTotals), next to the days.
+      match /weeks/{id} {
+        allow read: if isOwner(uid) || hasRole(['ops', 'finance']);
+        allow write: if false;
+      }
+      match /months/{id} {
+        allow read: if isOwner(uid) || hasRole(['ops', 'finance']);
+        allow write: if false;
+      }
       match /slots/{id} {
         allow read: if isOwner(uid) || hasRole(['ops']);
         allow write: if false;
@@ -789,8 +804,10 @@ service cloud.firestore {
     }
 
     // What customers see: price, MRP, seller name / rating, stock flag.
+    // get public, list signed in (as products, D2).
     match /offers/{id} {
-      allow read: if true;
+      allow get: if true;
+      allow list: if signedIn();
       allow write: if false;
     }
 

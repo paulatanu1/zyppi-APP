@@ -36,7 +36,7 @@ export function creditRiderDelivery(
     ...(cod ? { codBalancePaise: FieldValue.increment(total) } : {}),
     lastDeliveredAt: FieldValue.serverTimestamp(),
     ...(rider.get("presence.activeOrderId") === orderRef.id
-      ? { "presence.activeOrderId": null, "presence.idleSince": FieldValue.serverTimestamp() }
+      ? { "presence.activeOrderId": null, "presence.drop": null, "presence.idleSince": FieldValue.serverTimestamp() }
       : {}),
     ...extra,
   });
@@ -57,7 +57,8 @@ export function creditRiderDelivery(
 export function releaseRider(tx: Transaction, uid: string): void {
   tx.set(
     riderRef(uid),
-    { presence: { activeOrderId: null, idleSince: FieldValue.serverTimestamp() } },
+    // presence.drop: the drop point riderPing kept for this order.
+    { presence: { activeOrderId: null, drop: null, idleSince: FieldValue.serverTimestamp() } },
     { merge: true },
   );
 }
@@ -66,7 +67,7 @@ export function releaseRider(tx: Transaction, uid: string): void {
 export function bindRider(tx: Transaction, orderId: string, uid: string): void {
   tx.set(
     riderRef(uid),
-    { presence: { activeOrderId: orderId, offerOrderId: null } },
+    { presence: { activeOrderId: orderId, offerOrderId: null, drop: null } },
     { merge: true },
   );
   tx.delete(riderRef(uid).collection(OFFERS).doc(orderId));

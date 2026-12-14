@@ -5,7 +5,7 @@ import { HttpsError } from "firebase-functions/https";
 import { onSchedule } from "firebase-functions/scheduler";
 import { candidateFrom } from "../dispatch/dispatch";
 import { RIDER_CONFIG_DOC, earningFor, isPoint, parseRiderConfig, pickRider, type Point } from "../dispatch/model";
-import { istDayAndWeek } from "../dispatch/earnings";
+import { addRiderTotals, istDayAndWeek } from "../dispatch/earnings";
 import { notifySeller } from "../marketplace/seller_notify";
 import { pushToDevices } from "../notifications/tokens";
 import { RIDERS } from "../riders/model";
@@ -85,6 +85,7 @@ export function payReturnRider(
     earningsBalancePaise: FieldValue.increment(pay.totalPaise),
     earnedTotalPaise: FieldValue.increment(pay.totalPaise),
   });
+  addRiderTotals(tx, rider.ref, { day, week }, { earnedPaise: pay.totalPaise });
 }
 
 export const earningRef = (uid: string, returnId: string) => riderRef(uid).collection("earnings").doc(`${returnId}_return`);

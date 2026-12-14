@@ -186,6 +186,14 @@ export const onProductBackInStock = onDocumentUpdated("products/{productId}", as
   }
 });
 
+/** The pair lists that differ from what productPairs holds (order matters: it's the ranking). */
+export function changedPairs(pairs: Map<string, string[]>, before: Map<string, unknown>): [string, string[]][] {
+  return [...pairs].filter(([id, ids]) => {
+    const old = before.get(id);
+    return !Array.isArray(old) || old.length !== ids.length || old.some((x, i) => x !== ids[i]);
+  });
+}
+
 /** Orders read per nightly run (newest first). */
 const PAIRS_ORDER_SCAN = 3000;
 
@@ -208,12 +216,17 @@ export const computeProductPairs = onSchedule(
       .filter((d) => d.get("status") === "delivered")
       .map((d) => ((d.get("items") as { productId?: unknown }[] | undefined) ?? []).map((i) => String(i.productId ?? "")).filter(Boolean));
     const pairs = boughtTogether(baskets);
+    // Most lists are the same as last night: read them (a third of a
+    // write's price) and rewrite only the ones that changed (B7-9, F13).
+    const existing = await db.collection(PRODUCT_PAIRS).select("ids").get();
+    const before = new Map(existing.docs.map((d) => [d.id, d.get("ids")]));
+    const changed = changedPairs(pairs, before);
     const writer = db.bulkWriter();
-    for (const [productId, ids] of pairs) {
+    for (const [productId, ids] of changed) {
       writer.set(db.collection(PRODUCT_PAIRS).doc(productId), { ids, updatedAt: FieldValue.serverTimestamp() });
     }
     await writer.close();
-    logger.info("Product pairs", { orders: snap.size, products: pairs.size });
+    logger.info("Product pairs", { orders: snap.size, products: pairs.size, written: changed.length });
   },
 );
 

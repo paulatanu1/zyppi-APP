@@ -7,10 +7,24 @@ import { requireUid } from "../shared/callable";
 import { FINISHES_JOB, versionCodeOf } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { RIDERS } from "../riders/model";
-import { dispatchWaiting, respondOffer } from "./dispatch";
+import { FREE_PRESENCE_FIELDS, dispatchWaiting, respondOffer } from "./dispatch";
 import { respondReturnOffer } from "../returns/dispatch";
 import { istDayAndWeek } from "./earnings";
-import { distanceM, etaMinutes, isPoint, judgePing, positionAtMs, requirePoint } from "./model";
+import {
+  RIDER_CONFIG_DOC,
+  distanceM,
+  etaMinutes,
+  idleHeartbeatMs,
+  idlePingSkippable,
+  isPoint,
+  judgePing,
+  parseRiderConfig,
+  positionAtMs,
+  readDrop,
+  requirePoint,
+  trackingSkippable,
+} from "./model";
+import { ttlCache } from "../shared/ttl_cache";
 import { HOT } from "../shared/scaling";
 import { requireDutySelfie } from "./selfie";
 
@@ -45,6 +59,7 @@ export const riderSetOnline = onCall(async (request) => {
     // Counted in this go-online write (a liveness-only pass), not before.
     const selfieCount = await requireDutySelfie(rider, request.data?.selfie);
     const wasOnline = rider.get("presence.online") === true;
+    await fillFreePresenceNulls(rider);
     batch.update(rider.ref, {
       "presence.online": true,
       "presence.lat": p.lat,
@@ -70,6 +85,23 @@ export const riderSetOnline = onCall(async (request) => {
   await takeRiderOffline(rider, "rider", now);
   return { online: false };
 });
+
+/**
+ * dispatch's free-rider query matches `presence.activeOrderId == null`
+ * (and the offer / return fields), which a missing field doesn't: writes
+ * an explicit null for each one this rider's doc lacks (B7-2). In its own
+ * transaction, so a job bound meanwhile is never overwritten. Nothing to
+ * do (no read, no write) once the doc has all four.
+ */
+export async function fillFreePresenceNulls(rider: DocumentSnapshot): Promise<void> {
+  if (FREE_PRESENCE_FIELDS.every((f) => rider.get(`presence.${f}`) !== undefined)) return;
+  await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(rider.ref);
+    const patch: Record<string, null> = {};
+    for (const f of FREE_PRESENCE_FIELDS) if (fresh.get(`presence.${f}`) === undefined) patch[`presence.${f}`] = null;
+    if (Object.keys(patch).length) tx.update(rider.ref, patch);
+  });
+}
 
 /**
  * Sets a rider offline the way "Go offline" does: counts the session's
@@ -182,7 +214,45 @@ export const riderPing = onCall(HOT, async (request) => {
   const slotCheckedMs = ms(presence.slotCheckedAt) ?? 0;
   const slotEndsMs = ms(presence.slotEndsAt);
   const recheckSlot = now - slotCheckedMs > 5 * 60_000 || (slotEndsMs != null && slotEndsMs <= now);
-  await rider.ref.update({
+  const busy = !!(state.activeOrderId || state.activeReturnId);
+  const skipInput = {
+    busy,
+    prev,
+    next: p,
+    posAtMs: positionAtMs(presence),
+    nowMs: now,
+    pending: pending != null,
+    slotDue: recheckSlot,
+  };
+  // Riders online since before B7-2 never ran riderSetOnline's null fill,
+  // so the free-rider query (`== null`) can't see them: this ping's own
+  // write fills the missing fields (QA D-5), and is never skipped for it.
+  const missingFree = FREE_PRESENCE_FIELDS.filter((f) => presence[f] === undefined);
+  // Idle and standing still: nothing to write until the heartbeat (B7-3).
+  // The config read (cached a minute) happens only when it could skip.
+  if (!missingFree.length && idlePingSkippable({ ...skipInput, heartbeatMs: Number.MAX_SAFE_INTEGER })) {
+    const { dispatch } = await riderConfig.get();
+    if (idlePingSkippable({ ...skipInput, heartbeatMs: idleHeartbeatMs(dispatch.pingFreshSeconds) })) return state;
+  }
+
+  // On a delivery: the customer's live distance / ETA. The drop point is
+  // kept on presence once the order is out for delivery, so only the
+  // first ping after pickup reads the order (B7-3).
+  let track: { to: { lat: number; lng: number }; write: boolean; orderId: string } | null = null;
+  if (state.activeOrderId) {
+    const saved = readDrop(presence.drop, state.activeOrderId);
+    if (saved) {
+      track = { to: saved, write: !trackingSkippable(saved.last, p, now), orderId: state.activeOrderId };
+    } else {
+      const order = await db.collection("orders").doc(state.activeOrderId).get();
+      const a = (order.get("address") ?? {}) as Record<string, unknown>;
+      const to = { lat: a.lat, lng: a.lng };
+      if (order.get("status") === "out_for_delivery" && isPoint(to)) {
+        track = { to, write: true, orderId: state.activeOrderId };
+      }
+    }
+  }
+  const accepted: Record<string, unknown> = {
     "presence.lat": p.lat,
     "presence.lng": p.lng,
     "presence.accuracy": p.accuracy,
@@ -190,27 +260,74 @@ export const riderPing = onCall(HOT, async (request) => {
     "presence.posAt": FieldValue.serverTimestamp(),
     "presence.pending": FieldValue.delete(),
     ...(recheckSlot ? await slotPresence(rider, now) : {}),
-  });
-  if (state.activeOrderId) {
-    const order = await db.collection("orders").doc(state.activeOrderId).get();
-    const a = (order.get("address") ?? {}) as Record<string, unknown>;
-    const to = { lat: a.lat, lng: a.lng };
-    if (order.get("status") === "out_for_delivery" && isPoint(to)) {
-      const d = distanceM(p, to);
-      await order.ref.collection("tracking").doc("live").set({
-        lat: p.lat,
-        lng: p.lng,
-        distanceM: d,
-        etaMinutes: etaMinutes(d),
-        at: FieldValue.serverTimestamp(),
-        // The rider's position: deleted by the TTL policy a day after the
-        // last ping (firestore.indexes.json fieldOverrides).
-        expireAt: Timestamp.fromMillis(Date.now() + TRACKING_TTL_MS),
-      });
-    }
+    ...(track?.write
+      ? {
+          "presence.drop": {
+            orderId: track.orderId,
+            lat: track.to.lat,
+            lng: track.to.lng,
+            tLat: p.lat,
+            tLng: p.lng,
+            tAt: Timestamp.fromMillis(now),
+          },
+        }
+      : {}),
+  };
+  await writeAcceptedPing(rider, accepted, missingFree);
+  if (track?.write) {
+    const d = distanceM(p, track.to);
+    await db.collection("orders").doc(track.orderId).collection("tracking").doc("live").set({
+      lat: p.lat,
+      lng: p.lng,
+      distanceM: d,
+      etaMinutes: etaMinutes(d),
+      at: FieldValue.serverTimestamp(),
+      // The rider's position: deleted by the TTL policy a day after the
+      // last ping (firestore.indexes.json fieldOverrides).
+      expireAt: Timestamp.fromMillis(Date.now() + TRACKING_TTL_MS),
+    });
   }
   return state;
 });
+
+/** Firestore's FAILED_PRECONDITION (a lastUpdateTime precondition that no longer holds). */
+const FAILED_PRECONDITION = 9;
+
+/**
+ * riderPing's accepted-position write. When the doc lacks some of the
+ * FREE_PRESENCE_FIELDS (QA D-5) the same update also sets them to null,
+ * guarded by the doc's update time as read: if anything wrote the rider
+ * since (an offer or job bound in between), the nulls could overwrite it,
+ * so the position is written alone and the next ping fills them. No extra
+ * write in the normal case.
+ */
+export async function writeAcceptedPing(
+  rider: DocumentSnapshot,
+  accepted: Record<string, unknown>,
+  missingFree: readonly string[],
+): Promise<"plain" | "filled" | "conflict"> {
+  if (!missingFree.length || !rider.updateTime) {
+    await rider.ref.update(accepted);
+    return "plain";
+  }
+  const nulls = Object.fromEntries(missingFree.map((f) => [`presence.${f}`, null]));
+  try {
+    await rider.ref.update({ ...accepted, ...nulls }, { lastUpdateTime: rider.updateTime });
+    return "filled";
+  } catch (e) {
+    if ((e as { code?: unknown })?.code !== FAILED_PRECONDITION) throw e;
+    await rider.ref.update(accepted);
+    return "conflict";
+  }
+}
+
+/** config/riders for riderPing's heartbeat, a minute per instance. */
+const riderConfig = ttlCache(60_000, async () => parseRiderConfig((await db.doc(RIDER_CONFIG_DOC).get()).data()));
+
+/** Between emulator tests. */
+export function clearRiderConfigCache(): void {
+  riderConfig.clear();
+}
 
 /** How long the live position stays after the last ping. */
 export const TRACKING_TTL_MS = 24 * 60 * 60 * 1000;

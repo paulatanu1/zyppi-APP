@@ -2,7 +2,7 @@ import { type DocumentSnapshot, FieldValue, Timestamp } from "firebase-admin/fir
 import { HttpsError, onCall } from "firebase-functions/https";
 import { FINISHES_JOB } from "../shared/app_version";
 import { db } from "../shared/firebase";
-import { EARNINGS, istDayAndWeek } from "./earnings";
+import { EARNINGS, addRiderTotals, istDayAndWeek } from "./earnings";
 import { RIDER_CONFIG_DOC, type SlotTemplate, istHhmm, istInstant, parseRiderConfig } from "./model";
 import { requireRider } from "./rider_auth";
 
@@ -147,6 +147,7 @@ export async function slotPresence(rider: DocumentSnapshot, nowMs = Date.now()):
           earningsBalancePaise: FieldValue.increment(bonus),
           earnedTotalPaise: FieldValue.increment(bonus),
         });
+        addRiderTotals(tx, rider.ref, { day, week }, { earnedPaise: bonus });
       }
     });
   }
