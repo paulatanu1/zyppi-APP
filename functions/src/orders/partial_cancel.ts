@@ -15,7 +15,7 @@ import { logLifecycle } from "../shared/log";
 import type { Actor } from "../shared/roles";
 import { writeWalletEntry } from "../wallet/ledger";
 import { COD, ONLINE_METHODS, sellerSummary } from "./quote";
-import { opsLinesOf, opsRef, withLineAmounts } from "./ops";
+import { buildOrderOps, legacyStatsCounted, opsLinesOf, opsRef, withLineAmounts, withoutLineMoney } from "./ops";
 
 /**
  * Audit S5: one seller who can't fulfil (rejects, or never accepts) no
@@ -201,14 +201,18 @@ export async function dropSellers(
     const now = Timestamp.now();
 
     const update: Record<string, unknown> = {
-      items: plan.kept,
+      // Batch 3 R2: no money on the order (the customer can read it); the
+      // kept lines' payout / margin and the new totals live in ops only.
+      items: plan.kept.map((i) => withoutLineMoney(i as unknown as Record<string, unknown>)),
       allocations: plan.keptAllocations,
       itemTotalPaise: FieldValue.increment(-plan.itemPaise),
       discountPaise: FieldValue.increment(-plan.discountSharePaise),
       totalPaise: FieldValue.increment(-plan.valuePaise),
-      sellerTotals: summary.sellerTotals,
-      payoutTotalPaise: summary.payoutTotalPaise,
-      marginTotalPaise: summary.marginTotalPaise,
+      // An order from before R2 may still carry the old totals: they'd be
+      // stale now, and ops (below) has the new ones.
+      sellerTotals: FieldValue.delete(),
+      payoutTotalPaise: FieldValue.delete(),
+      marginTotalPaise: FieldValue.delete(),
       pickupOrder: ((d.pickupOrder ?? []) as string[]).filter((id) => !plan.droppedStops.includes(id)),
       pickupCount: Object.keys(keptStops).length,
       sellersPending: stillPending,
@@ -299,18 +303,25 @@ export async function dropSellers(
     }
     tx.update(ref, update);
     // Same transaction: ops keeps the kept lines, the new totals and the
-    // stops left (an order from before Batch 3 has no ops doc: the
-    // migration builds it from the order's own fields).
+    // stops left.
+    const opsUpdate: Record<string, unknown> = {
+      lines: opsLinesOf(kept),
+      sellerTotals: summary.sellerTotals,
+      payoutTotalPaise: summary.payoutTotalPaise,
+      marginTotalPaise: summary.marginTotalPaise,
+      updatedAt: FieldValue.serverTimestamp(),
+    };
     if (opsSnap.exists) {
-      const opsUpdate: Record<string, unknown> = {
-        lines: opsLinesOf(kept),
-        sellerTotals: summary.sellerTotals,
-        payoutTotalPaise: summary.payoutTotalPaise,
-        marginTotalPaise: summary.marginTotalPaise,
-        updatedAt: FieldValue.serverTimestamp(),
-      };
       for (const id of plan.droppedStops) opsUpdate[`stops.${id}`] = FieldValue.delete();
       tx.update(opsSnap.ref, opsUpdate);
+    } else {
+      // An order without ops (Phase A missed it; R2-D3): build it from the
+      // order as read here, with what stats counted under the old counting,
+      // then apply the drop. The stats trigger then moves payout / margin
+      // from that count to the new totals, once.
+      const built = buildOrderOps(d, legacyStatsCounted(d));
+      const stops = Object.fromEntries(Object.entries(built.stops).filter(([id]) => !plan.droppedStops.includes(id)));
+      tx.create(opsSnap.ref, { ...built, ...opsUpdate, stops, createdAt: FieldValue.serverTimestamp() });
     }
     return { refund, valuePaise: plan.valuePaise };
   });

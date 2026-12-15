@@ -234,6 +234,27 @@ describe("priceCartLines", () => {
     expect(() => run({ candidates: [[{ storeId: "old", ref: ref("b"), current: 9 }], []] })).toThrow("STORES_CLOSED");
   });
 
+  it("QA D7: refuses two lines with one seller + product + variant at different per-unit amounts; same amounts pass", () => {
+    const twoRows = (second: ListingLite) =>
+      run({
+        cart: [
+          { offerId: "sima_pur_v1", productId: "p-milk", variantId: "v1", quantity: 1 },
+          { offerId: "sima_pur_v1", productId: "p-milk", variantId: "v1", quantity: 1 },
+        ],
+        sellerOf: ["sima", "sima"],
+        listings: [listing(), second],
+        candidates: [
+          [{ storeId: "seller_sima", ref: ref("inventory/seller_sima_sima_v1"), current: 5 }],
+          [{ storeId: "seller_sima", ref: ref("inventory/seller_sima_sima_v1"), current: 5 }],
+        ],
+        closedUnits: [0, 0],
+      });
+    expect(() => twoRows(listing({ sellerPricePaise: 5400 }))).toThrow("Product unavailable: Milk");
+    expect(twoRows(listing()).lines).toHaveLength(2);
+    // One variant from Zyppi and from a seller: different keys, both fine (the default run).
+    expect(run().lines).toHaveLength(2);
+  });
+
   it("a shop that is Online takes orders outside its hours", () => {
     const hours = { open: "08:00", close: "00:05" };
     const late = new Date("2026-12-02T19:10:00Z"); // 00:40 IST

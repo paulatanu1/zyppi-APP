@@ -5,7 +5,8 @@ import { type Point, distanceM, isPoint } from "./model";
  * Pickup stops (docs/MARKETPLACE.md → Rider pickups): an order is filled
  * from one or more stores; each is a stop on the rider's route.
  *
- *   orders/{id}.pickups.{storeId}    the stop (below)
+ *   orders/{id}.pickups.{storeId}    the stop's public part ([PublicStop])
+ *   orders/{id}/private/ops.stops    its address / position / phone (Batch 3)
  *   orders/{id}.pickupOrder          storeIds in route order
  *   orders/{id}/pickupCodes/{storeId}  {code, attempts} — the assigned rider
  *                                    and staff only (never the customer)
@@ -45,6 +46,25 @@ export interface PickupStop {
   status: StopStatus;
   /** Seller's shop: accept → ready → pickup code. */
   otpRequired: boolean;
+}
+
+/**
+ * What orders/{id}.pickups.{storeId} holds (Batch 3 R2): the stop without
+ * its address, position and phone, which only orders/{id}/private/ops
+ * keeps (the customer can read the order). The rider app takes the shop's
+ * place and phone from stores/{id}; the functions take them from ops.
+ * reachedAt / pickedAt are added later by the rider flow.
+ */
+export type PublicStop = Pick<PickupStop, "seq" | "storeName" | "sellerId" | "items" | "status" | "otpRequired">;
+
+/** The public part of each stop (see [PublicStop]). */
+export function publicStops(stops: Record<string, PickupStop>): Record<string, PublicStop> {
+  return Object.fromEntries(
+    Object.entries(stops).map(([id, s]) => [
+      id,
+      { seq: s.seq, storeName: s.storeName, sellerId: s.sellerId, items: s.items, status: s.status, otpRequired: s.otpRequired },
+    ]),
+  );
 }
 
 export interface StoreInfo {

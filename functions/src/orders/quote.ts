@@ -37,6 +37,7 @@ import {
   buildPickupStops,
   estimateEtaMinutes,
   newPickupCode,
+  publicStops,
   routeDistanceM,
   sellersToAccept,
 } from "../dispatch/pickups";
@@ -47,7 +48,7 @@ import { RESERVED_STORES } from "../catalog/reservations";
 import { serviceAreas } from "../shared/area_cache";
 import { DELIVERY_CONFIG_PATH, deliveryConfigFrom, deliveryFeeFor } from "./delivery_config";
 import { AreaLike, findServiceableArea } from "../shared/geo";
-import { buildOrderOps, opsRef } from "./ops";
+import { buildOrderOps, opsLineConflicts, opsLineKey, opsRef, withoutLineMoney } from "./ops";
 
 /** ₹100 tip cap, matching the app (CartNotifier.maxTipPaise). */
 export const MAX_TIP_PAISE = 10000;
@@ -302,6 +303,14 @@ export function priceCartLines(input: {
       allocations,
     });
   }
+  // QA D7: private/ops keeps one payout / margin per seller + product +
+  // variant. Two lines with that key priced differently (not possible with
+  // one listing per seller and variant, but guarded) can't be stored.
+  const clash = opsLineConflicts(lines)[0];
+  if (clash) {
+    const name = lines.find((l) => opsLineKey(l) === clash)?.name ?? "item";
+    throw new OrderError(`Product unavailable: ${name}`);
+  }
   return { lines, itemTotal };
 }
 
@@ -539,7 +548,8 @@ export async function quoteOrder(tx: Transaction, p: OrderParams): Promise<Quote
 /**
  * Per order: the outside sellers in it (seller app queries
  * `sellerIds array-contains`) and what each is owed. Zyppi's own lines only
- * count towards the margin.
+ * count towards the margin. Only `sellerIds` goes on orders/{id}; the
+ * totals go to orders/{id}/private/ops (Batch 3 R2).
  */
 export function sellerSummary(lines: Pick<QuoteLine, "sellerId" | "quantity" | "pricePaise" | "payoutPaise" | "marginPaise">[]) {
   const sellerIds = [...new Set(lines.map((l) => l.sellerId).filter((id) => id !== ZYPPI_SELLER_ID))];
@@ -700,6 +710,7 @@ export async function placeOrderInTx(
     pricePaise: l.pricePaise,
     // Frozen at order time: who sold it, what the seller is paid and
     // what Zyppi keeps per unit (settlement, invoices, margin report).
+    // The payout / margin go to private/ops only (below).
     offerId: l.offerId,
     sellerId: l.sellerId,
     sellerName: l.sellerName,
@@ -708,6 +719,9 @@ export async function placeOrderInTx(
     marginPaise: l.marginPaise,
   }));
   const summary = sellerSummary(quote.lines);
+  // Batch 3 R2: what the customer can read. Stop address / position /
+  // phone and the money stay in private/ops (written below).
+  const publicItems = items.map(withoutLineMoney);
 
   tx.create(orderRef, {
     userId: p.uid,
@@ -779,13 +793,11 @@ export async function placeOrderInTx(
         quantity: a.take,
       })),
     ),
-    items,
-    ...summary,
-    // Batch 3 R1 (dual-write): the stops' address / position / phone, the
-    // lines' payout / margin and the seller totals are also written to
-    // private/ops below, which every reader now takes first. R2 stops
-    // writing them here (the customer can read this doc).
-    pickups: stops,
+    items: publicItems,
+    // Seller app queries `sellerIds array-contains`. Their totals, payout
+    // and margin are in private/ops only (Batch 3 R2).
+    sellerIds: summary.sellerIds,
+    pickups: publicStops(stops),
     pickupOrder,
     pickupCount: pickupOrder.length,
     // Stores still holding this order's units (catalog/reservations.ts).
@@ -802,8 +814,9 @@ export async function placeOrderInTx(
       tx.create(orderRef.collection(PICKUP_CODES).doc(storeId), { code: newPickupCode(), attempts: 0 });
     }
   }
-  // Ops and finance only (firestore.rules): stop contacts and money. Stats
-  // count this order's payout / margin from here (statsCounted starts at 0).
+  // Ops and finance only (firestore.rules): stop contacts and money, from
+  // the full stops and items (the order itself has neither). Stats count
+  // this order's payout / margin from here (statsCounted starts at 0).
   tx.create(opsRef(orderRef), {
     ...buildOrderOps({ pickups: stops, items, ...summary }, { payoutPaise: 0, marginPaise: 0 }),
     createdAt: now,

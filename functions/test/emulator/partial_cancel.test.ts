@@ -78,7 +78,9 @@ describe("dropSellers (audit S5)", () => {
     expect(o.pickupOrder).toEqual(["st2"]);
     expect(o.sellerStatus).toEqual({ s1: "rejected", s2: "accepted" });
     expect(o.sellersPending).toBe(false);
-    expect(Object.keys(o.sellerTotals)).toEqual(["s2"]);
+    // Batch 3 R2: the seller totals live in private/ops (created here: this order had none).
+    expect(o.sellerTotals).toBeUndefined();
+    expect(Object.keys((await db.doc(`orders/${id}/private/ops`).get()).get("sellerTotals"))).toEqual(["s2"]);
     expect(o.reservedStores).toEqual(["st2"]);
     expect(o.removedItems).toHaveLength(1);
     // The dropped unit is back on sale; s2's stay held.

@@ -12,6 +12,7 @@ import type { PayURefunds } from "../../src/payments/payu";
 import { db } from "../../src/shared/firebase";
 import type { Actor } from "../../src/shared/roles";
 import { applyOrderStats } from "../../src/stats/stats";
+import { migrateOrders } from "../../scripts/migrate_b3_lib";
 import { AREA, STORE_A, UID, params, resetData } from "./fixtures";
 
 const ops = (id: string) => db.doc(`orders/${id}/private/ops`);
@@ -24,7 +25,7 @@ const AREA_DAY = `stats/areas/days/${AREA}_2026-12-01`;
 const system: Actor = { uid: "ops-1", role: "ops", email: null };
 const noPayU: PayURefunds = { request: async () => ({ ok: true, requestId: "r" }), check: async () => "succeeded" };
 
-describe("checkout writes orders/{id}/private/ops (Batch 3 R1)", () => {
+describe("checkout writes orders/{id}/private/ops (Batch 3 R2)", () => {
   beforeEach(async () => {
     await resetData({ "v-rice": 1 });
     const offerId = `sujoy_${AREA}_v-milk`;
@@ -40,21 +41,29 @@ describe("checkout writes orders/{id}/private/ops (Batch 3 R1)", () => {
     await db.doc(`users/${UID}/cart/${offerId}`).set({ productId: "p-milk", variantId: "v-milk", offerId, quantity: 2 });
   });
 
-  it("creates ops with stops, lines, totals and statsCounted 0; the order keeps the old fields (dual-write)", async () => {
+  it("creates ops with stops, lines, totals and statsCounted 0; the order has none of them (R2, no dual-write)", async () => {
     const id = await db.runTransaction((tx) => placeOrderInTx(tx, params() as never, { status: "pending", providerReference: null }));
     const o = (await db.doc(`orders/${id}`).get()).data()!;
     const p = (await ops(id).get()).data()!;
     expect(p.stops.seller_sujoy).toEqual({ address: "Station Rd", lat: 23.3335, lng: 86.3625, phone: "+919800022222" });
     expect(Object.keys(p.stops).sort()).toEqual(Object.keys(o.pickups).sort());
-    const milk = o.items.find((i: { sellerId: string }) => i.sellerId === "sujoy");
-    expect(p.lines["sujoy|p-milk|v-milk"]).toEqual({ payoutPaise: milk.payoutPaise, marginPaise: milk.marginPaise });
+    const milk = p.lines["sujoy|p-milk|v-milk"];
+    expect(milk.payoutPaise).toBeGreaterThan(0);
     expect(p.lines["zyppi|p-rice|v-rice"]).toBeDefined();
-    expect(p.sellerTotals).toEqual(o.sellerTotals);
-    expect([p.payoutTotalPaise, p.marginTotalPaise]).toEqual([o.payoutTotalPaise, o.marginTotalPaise]);
+    expect(p.sellerTotals.sujoy).toEqual({ itemTotalPaise: expect.any(Number), payoutPaise: milk.payoutPaise * 2 });
+    expect(p.payoutTotalPaise).toBe(milk.payoutPaise * 2);
+    expect(p.marginTotalPaise).toBe(milk.marginPaise * 2 + p.lines["zyppi|p-rice|v-rice"].marginPaise);
     expect(p.statsCounted).toEqual({ payoutPaise: 0, marginPaise: 0 });
-    // R1: the old copies are still written (R2 drops them).
-    expect(o.pickups.seller_sujoy.phone).toBe("+919800022222");
-    expect(milk.payoutPaise).toBeTypeOf("number");
+    // R2: the old copies are no longer written on the order (the customer can read it).
+    for (const stop of Object.values(o.pickups) as Record<string, unknown>[]) {
+      expect(Object.keys(stop).sort()).toEqual(["items", "otpRequired", "sellerId", "seq", "status", "storeName"]);
+    }
+    for (const item of o.items as Record<string, unknown>[]) {
+      expect(item.payoutPaise).toBeUndefined();
+      expect(item.marginPaise).toBeUndefined();
+    }
+    expect([o.sellerTotals, o.payoutTotalPaise, o.marginTotalPaise]).toEqual([undefined, undefined, undefined]);
+    expect(o.sellerIds).toEqual(["sujoy"]);
   });
 });
 
@@ -146,14 +155,39 @@ describe("partial cancel updates ops in the same transaction", () => {
     expect(Object.keys(p.stops)).toEqual(["st2"]);
     expect(p.statsCounted).toEqual({ payoutPaise: 39970, marginPaise: 30 }); // the stats trigger moves it
     const o = (await db.doc("orders/o-p").get()).data()!;
-    expect(o.payoutTotalPaise).toBe(29980); // R1 dual-write
+    // R2: the old totals come off the order and the kept items lose their money.
+    expect([o.sellerTotals, o.payoutTotalPaise, o.marginTotalPaise]).toEqual([undefined, undefined, undefined]);
+    expect(o.items).toHaveLength(1);
+    expect(o.items[0].payoutPaise).toBeUndefined();
+    expect(o.items[0].marginPaise).toBeUndefined();
   });
 
-  it("an order without ops (from before) is dropped as before, no ops doc created", async () => {
+  it("an order without ops gets one in the same transaction (R2-D3), with the legacy statsCounted, and stats count once", async () => {
     await seed(false);
+    // Stats as the old counting had them for this order.
+    const before = (await db.doc("orders/o-p").get()).data()!;
+    const placed = { ...before, placedAt, serviceAreaId: AREA };
+    await db.doc("orders/o-p").update({ placedAt, serviceAreaId: AREA });
+    await applyOrderStats("lc-1", "o-p", undefined, placed);
+    expect((await db.doc(DAY).get()).get("payoutPaise")).toBe(39970);
+
     await dropSellers(system, "o-p", ["s1"], { reason: "out of stock", statusLabel: "rejected", issueBy: "u-s1" }, noPayU);
-    expect((await ops("o-p").get()).exists).toBe(false);
-    expect((await db.doc("orders/o-p").get()).get("payoutTotalPaise")).toBe(29980);
+    const p = (await ops("o-p").get()).data()!;
+    expect(Object.keys(p.lines)).toEqual(["s2|p-s2|v-s2"]);
+    expect(p.lines["s2|p-s2|v-s2"]).toEqual({ payoutPaise: 14990, marginPaise: 10 });
+    expect(p.sellerTotals).toEqual({ s2: { itemTotalPaise: 30000, payoutPaise: 29980 } });
+    expect([p.payoutTotalPaise, p.marginTotalPaise]).toEqual([29980, 20]);
+    expect(p.stops).toEqual({ st2: { address: null, lat: 23.2, lng: 86.2, phone: "2" } });
+    expect(p.statsCounted).toEqual({ payoutPaise: 39970, marginPaise: 30 }); // legacyStatsCounted of the order as read
+    const after = (await db.doc("orders/o-p").get()).data()!;
+    expect([after.sellerTotals, after.payoutTotalPaise, after.marginTotalPaise]).toEqual([undefined, undefined, undefined]);
+    expect(after.items[0].payoutPaise).toBeUndefined();
+
+    await applyOrderStats("lc-2", "o-p", placed, after);
+    await applyOrderStats("lc-2b", "o-p", placed, after); // delivered again, new id
+    const day = (await db.doc(DAY).get()).data()!;
+    expect([day.payoutPaise, day.marginPaise]).toEqual([29980, 20]);
+    expect((await ops("o-p").get()).get("statsCounted")).toEqual({ payoutPaise: 29980, marginPaise: 20, home: { day: "2026-12-01", areaId: AREA } });
   });
 });
 
@@ -203,7 +237,7 @@ describe("stats: payout / margin = current − statsCounted from ops", () => {
     await applyOrderStats("e1", "o-s", undefined, placed); // retried
     expect(await counts()).toEqual([18000, 2000]);
     expect((await db.doc(AREA_DAY).get()).get("payoutPaise")).toBe(18000);
-    expect((await ops("o-s").get()).get("statsCounted")).toEqual({ payoutPaise: 18000, marginPaise: 2000 });
+    expect((await ops("o-s").get()).get("statsCounted")).toEqual({ payoutPaise: 18000, marginPaise: 2000, home: { day: "2026-12-01", areaId: AREA } });
 
     // Partial cancel: items and ops change together.
     const partial = order({ items: [{ ...placed.items[0], quantity: 1 }], totalPaise: 20000 });
@@ -322,6 +356,132 @@ describe("seller PII: private/owner, masked UPI, blank = keep (Batch 3 R1)", () 
     }
     const res = (await run(adminSellerTaxReport, call("fin", { month: "2026-11" }, { role: "finance" }))) as { rows: { sellerId: string; pan: string }[] };
     expect(Object.fromEntries(res.rows.map((r) => [r.sellerId, r.pan]))).toEqual({ "s-new": "ABCDE1234F", "s-old": "FGHIJ5678K" });
+  });
+});
+
+describe("an R2 order end to end (no money or stop contacts on the order)", () => {
+  const RIDER = "rider-r2";
+  const offerId = `sujoy_${AREA}_v-milk`;
+  beforeEach(async () => {
+    await resetData({ "v-rice": 1 });
+    const line = { productId: "p-milk", variantId: "v-milk", sellerId: "sujoy", serviceAreaId: AREA };
+    await db.doc("stores/seller_sujoy").set({
+      name: "Sujoy", sellerId: "sujoy", serviceAreaId: AREA, isActive: true, hours: { open: "00:00", close: "23:59" },
+      address: "Station Rd", lat: 23.3335, lng: 86.3625, phone: "+919800022222",
+    });
+    await db.doc("sellers/sujoy").set({ shopName: "Sujoy", name: "Sujoy", status: "approved", model: "supply", fulfilment: "seller_shop", isOnline: true, gstin: null });
+    await db.doc(`offers/${offerId}`).set(line);
+    await db.doc(`listings/${offerId}`).set({ ...line, model: "supply", sellerPricePaise: 2000, zyppiPricePaise: 2000, isActive: true });
+    await db.doc("inventory/seller_sujoy_sujoy_v-milk").set({ ...line, storeId: "seller_sujoy", quantity: 32 });
+    await db.doc(`users/${UID}/cart/${offerId}`).set({ productId: "p-milk", variantId: "v-milk", offerId, quantity: 2 });
+  });
+  const riderAt = (p: { lat: number; lng: number }) =>
+    db.doc(`riders/${RIDER}`).set({ status: "approved", presence: { online: true, ...p, at: Timestamp.now(), posAt: Timestamp.now() } });
+
+  it("settles, projects the payout, passes the geofence, pays the same trip, partially cancels and counts stats once", async () => {
+    const id = await db.runTransaction((tx) => placeOrderInTx(tx, params() as never, { status: "pending", providerReference: null }));
+    const ref = db.doc(`orders/${id}`);
+    // Pin the stats day (placedAt is a server timestamp).
+    await ref.update({ placedAt });
+    const created = (await ref.get()).data()!;
+    const p = (await ops(id).get()).data()!;
+    const milkPayout = p.lines["sujoy|p-milk|v-milk"].payoutPaise as number;
+
+    // Stats: created → ops totals, once.
+    await applyOrderStats("r2-1", id, undefined, created);
+    await applyOrderStats("r2-1", id, undefined, created);
+    const day0 = (await db.doc(DAY).get()).data()!;
+    expect([day0.payoutPaise, day0.marginPaise]).toEqual([p.payoutTotalPaise, p.marginTotalPaise]);
+
+    // Seller projection: payout from ops.
+    await projectSellerOrders(id, ["sujoy"], undefined, created, null);
+    expect((await db.doc(`sellers/sujoy/orders/${id}`).get()).get("payoutPaise")).toBe(milkPayout * 2);
+
+    // Settlement (as if delivered): credit from ops.sellerTotals.
+    await settleOrderSellers(id, { ...created, status: "out_for_delivery" }, { ...created, status: "delivered" }, "r2-settle");
+    expect((await db.doc(`sellers/sujoy/earnings/${id}_order`).get()).get("payoutPaise")).toBe(milkPayout * 2);
+
+    // Geofence and trip pay from ops.stops.
+    await ref.update({ riderId: RIDER, riderStage: "accepted", "pickups.seller_sujoy.status": "ready" });
+    await riderAt({ lat: 23.35, lng: 86.3625 });
+    await expect(run(riderReachedStore, call(RIDER, { orderId: id, storeId: "seller_sujoy" }))).rejects.toThrow("NOT_AT_STORE");
+    await riderAt({ lat: 23.3336, lng: 86.3625 });
+    expect(await run(riderReachedStore, call(RIDER, { orderId: id, storeId: "seller_sujoy" }))).toEqual({ ok: true });
+    const now = (await ref.get()).data()!;
+    const oldShape = { ...now, pickups: Object.fromEntries(Object.entries(now.pickups as Record<string, Record<string, unknown>>).map(([sid, s]) => [sid, { ...s, ...p.stops[sid] }])) };
+    await db.doc("orders/r2-old-shape").set(oldShape);
+    const [a, b] = await Promise.all([
+      db.runTransaction((tx) => tripPay(tx, now, ref)),
+      db.runTransaction((tx) => tripPay(tx, oldShape, db.doc("orders/r2-old-shape"))),
+    ]);
+    expect(a.pay.distanceM).toBeGreaterThan(0);
+    expect([a.pay.distanceM, a.pay.totalPaise]).toEqual([b.pay.distanceM, b.pay.totalPaise]);
+
+    // Partial cancel: Sujoy drops out, the rice stays.
+    await ref.update({ riderId: null, riderStage: null });
+    const beforeDrop = (await ref.get()).data()!;
+    await dropSellers(system, id, ["sujoy"], { reason: "out of stock", statusLabel: "rejected", issueBy: "u-sujoy" }, noPayU);
+    const afterDrop = (await ref.get()).data()!;
+    const p2 = (await ops(id).get()).data()!;
+    expect(Object.keys(p2.lines)).toEqual(["zyppi|p-rice|v-rice"]);
+    expect([p2.payoutTotalPaise, p2.sellerTotals]).toEqual([0, {}]);
+    expect(Object.keys(p2.stops)).not.toContain("seller_sujoy");
+    expect([afterDrop.sellerTotals, afterDrop.payoutTotalPaise, afterDrop.marginTotalPaise]).toEqual([undefined, undefined, undefined]);
+    await applyOrderStats("r2-2", id, beforeDrop, afterDrop);
+    await applyOrderStats("r2-2-late", id, beforeDrop, afterDrop);
+    const day1 = (await db.doc(DAY).get()).data()!;
+    expect([day1.payoutPaise ?? 0, day1.marginPaise]).toEqual([0, p2.marginTotalPaise]);
+  });
+});
+
+describe("Phase B scrub: no side effects; returns still debit the right line", () => {
+  beforeEach(() => resetData({}));
+  const legacy = {
+    userId: UID, status: "delivered", placedAt, serviceAreaId: AREA, totalPaise: 30000, itemTotalPaise: 30000,
+    sellerIds: ["s1"], sellerStatus: { s1: "accepted" },
+    items: [
+      { productId: "p1", variantId: "v1", sellerId: "s1", name: "Ghee", unit: "1 L", quantity: 2, pricePaise: 10000, payoutPaise: 9000, marginPaise: 1000 },
+      { productId: "p2", variantId: "v2", sellerId: "s1", name: "Oil", unit: "1 L", quantity: 1, pricePaise: 10000, payoutPaise: 8000, marginPaise: 2000 },
+    ],
+    sellerTotals: { s1: { itemTotalPaise: 30000, payoutPaise: 26000 } }, payoutTotalPaise: 26000, marginTotalPaise: 4000,
+    pickups: { st1: { seq: 1, storeName: "Shop", sellerId: "s1", otpRequired: true, status: "picked", address: "Rd", lat: 23.3, lng: 86.3, phone: "+91980" } },
+    pickupOrder: ["st1"],
+  };
+
+  it("the scrub's order write changes no stats, adds no events and leaves the projection's updatedAt alone", async () => {
+    await db.doc("orders/o-sc").set(legacy);
+    await applyOrderStats("sc-0", "o-sc", undefined, legacy); // old counting
+    await migrateOrders(db, { apply: true, scrub: false }); // Phase A
+    await projectSellerOrders("o-sc", ["s1"], undefined, legacy, null);
+    const view0 = await db.doc("sellers/s1/orders/o-sc").get();
+    const day0 = (await db.doc(DAY).get()).data()!;
+
+    const r = await migrateOrders(db, { apply: true, scrub: true });
+    expect(r.scrubbed).toBe(1);
+    const scrubbed = (await db.doc("orders/o-sc").get()).data()!;
+    // What the triggers do with that write:
+    await applyOrderStats("sc-1", "o-sc", legacy, scrubbed);
+    await projectSellerOrders("o-sc", ["s1"], legacy, scrubbed, null);
+    expect((await db.doc("stats/events/ids/sc-1").get()).exists).toBe(false);
+    const day1 = (await db.doc(DAY).get()).data()!;
+    expect({ ...day1, updatedAt: null }).toEqual({ ...day0, updatedAt: null });
+    expect(day1.payoutPaise).toBe(26000);
+    expect((await ops("o-sc").get()).get("statsCounted")).toEqual({ payoutPaise: 26000, marginPaise: 4000 });
+    const view1 = await db.doc("sellers/s1/orders/o-sc").get();
+    expect(view1.get("updatedAt").isEqual(view0.get("updatedAt"))).toBe(true);
+    expect(view1.get("payoutPaise")).toBe(26000);
+    expect((await db.collection("orders/o-sc/events").get()).size).toBe(0);
+  });
+
+  it("a return after the scrub takes the line's payout from ops", async () => {
+    await db.doc("orders/o-rs").set(legacy);
+    await migrateOrders(db, { apply: true, scrub: false });
+    await migrateOrders(db, { apply: true, scrub: true });
+    expect(((await db.doc("orders/o-rs").get()).get("items") as Record<string, unknown>[])[1].payoutPaise).toBeUndefined();
+    await db.doc("sellers/s1").set({ name: "Shop", gstin: null });
+    await db.doc("sellers/s1/earnings/o-rs_order").set({ ledger: "seller", type: "order", status: "held", amountPaise: 25948 });
+    await returnSellerItem(system, { orderId: "o-rs", index: 1, quantity: 1, sellerAtFault: true, reason: "damaged" });
+    expect((await db.doc("sellers/s1/earnings/o-rs_return_1_1").get()).get("payoutPaise")).toBe(-8000);
   });
 });
 

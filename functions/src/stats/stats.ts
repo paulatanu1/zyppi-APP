@@ -9,11 +9,12 @@ import {
   STATS,
   type StatsDelta,
   type Tree,
-  orderContribution,
-  payoutDelta,
   payoutMayChange,
+  payoutMove,
   payoutWanted,
   statsDeltas,
+  statsHomeOf,
+  countedHome,
 } from "./model";
 import { legacyStatsCounted, opsRef, payoutTotalsOf } from "../orders/ops";
 import { PUBLIC_STATS } from "../customer/model";
@@ -57,8 +58,11 @@ export const onOrderWritten = onDocumentWritten({ ...HOT, document: "orders/{ord
  * that may change them ([payoutMayChange]: created, cancelled, items) the
  * transaction reads ops and the order as it is now, and applies
  * `wanted − ops.statsCounted`, saving the new statsCounted, so an
- * out-of-order or repeated event can't count twice. Orders without an ops
- * doc (from before Batch 3) keep the old counting from their own fields.
+ * out-of-order or repeated event can't count twice. statsCounted.home
+ * records the day / area it was counted under (QA D2): if the order's day
+ * or area ever moves, the count leaves the old home and the wanted amount
+ * goes to the new one ([payoutMove]). Orders without an ops doc (from
+ * before Batch 3) keep the old counting from their own fields.
  */
 export async function applyOrderStats(
   eventId: string,
@@ -85,13 +89,14 @@ export async function applyOrderStats(
       } else {
         const current = now.exists ? now.data() : undefined;
         const wanted = payoutWanted(current, payoutTotalsOf(current, ops.data()));
-        const raw = ops.get("statsCounted") as { payoutPaise?: number; marginPaise?: number } | undefined;
+        const raw = ops.get("statsCounted") as { payoutPaise?: number; marginPaise?: number; home?: unknown } | undefined;
         // An ops doc without statsCounted: what the old counting had counted.
         const counted = raw ? { payoutPaise: raw.payoutPaise ?? 0, marginPaise: raw.marginPaise ?? 0 } : legacyStatsCounted(before);
-        const change = payoutDelta(wanted, counted);
-        const home = orderContribution(current ?? before, false);
-        deltas = statsDeltas(before, after, false, change && home ? { day: home.day, areaId: home.areaId, counts: change } : null);
-        if (change && home) saveCounted = () => tx.update(ops.ref, { statsCounted: wanted });
+        const newHome = statsHomeOf(current ?? before);
+        // No stored home (older docs): counted where the order was before this event.
+        const { extras, save } = payoutMove(wanted, counted, countedHome(raw?.home, before, newHome), newHome);
+        deltas = statsDeltas(before, after, false, extras);
+        if (save && extras.length) saveCounted = () => tx.update(ops.ref, { statsCounted: save });
       }
     }
     if (!deltas.length) return;

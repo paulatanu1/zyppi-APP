@@ -1,6 +1,8 @@
 import { Timestamp } from "firebase-admin/firestore";
 import { beforeEach, describe, expect, it } from "vitest";
-import { changesOf, migrateOrders, migrateRiders, migrateSellers, parseCliArgs } from "../../scripts/migrate_b3_lib";
+import { changesOf, migrateOrders, migrateRiders, migrateSellers, parseCliArgs, summary as migrateSummary } from "../../scripts/migrate_b3_lib";
+import { backfillExitCode, backfillStats, parseBackfillArgs } from "../../scripts/backfill_stats_lib";
+import { applyOrderStats } from "../../src/stats/stats";
 import { db } from "../../src/shared/firebase";
 
 async function wipe() {
@@ -78,6 +80,49 @@ describe("migrate-b3-orders", () => {
 
     const again = await migrateOrders(db, { apply: true, scrub: true });
     expect([again.scrubbed, again.unchanged, again.skippedNoPrivate]).toEqual([0, 1, 1]);
+    expect(again.skippedIds).toEqual(["without"]);
+  });
+
+  it("Phase B skips an order whose lines share an ops key with different amounts (QA D7) and lists the ids", async () => {
+    const dup = legacy({
+      items: [
+        { productId: "p1", variantId: "v1", sellerId: "s1", quantity: 1, pricePaise: 10000, payoutPaise: 9000, marginPaise: 1000 },
+        { productId: "p1", variantId: "v1", sellerId: "s1", quantity: 1, pricePaise: 10000, payoutPaise: 8500, marginPaise: 1500 },
+      ],
+    });
+    const same = legacy({
+      items: [
+        { productId: "p1", variantId: "v1", sellerId: "s1", quantity: 1, pricePaise: 10000, payoutPaise: 9000, marginPaise: 1000 },
+        { productId: "p1", variantId: "v1", sellerId: "s1", quantity: 1, pricePaise: 10000, payoutPaise: 9000, marginPaise: 1000 },
+      ],
+    });
+    await db.doc("orders/dup").set(dup);
+    await db.doc("orders/same").set(same);
+    await migrateOrders(db, { ...quiet, apply: true });
+
+    const dry = await migrateOrders(db, { apply: false, scrub: true });
+    expect([dry.scrubbed, dry.skippedDuplicateLine, dry.duplicateLineIds]).toEqual([1, 1, ["dup"]]);
+    const done = await migrateOrders(db, { apply: true, scrub: true });
+    expect([done.scrubbed, done.skippedDuplicateLine]).toEqual([1, 1]);
+    expect((await db.doc("orders/dup").get()).data()).toEqual(dup); // untouched
+    expect((await db.doc("orders/same").get()).get("payoutTotalPaise")).toBeUndefined();
+    const text = migrateSummary("orders/{id}/private/ops", { projectId: "demo-x", apply: true, scrub: true, startAfter: null }, done);
+    expect(text).toContain("skipped (duplicate line, D7) 1");
+    expect(text).toContain("skipped ids (duplicate line): dup");
+  });
+
+  it("a scrub that races an order write is a conflict, listed by id; a re-run scrubs it", async () => {
+    await db.doc("orders/race-b").set(legacy());
+    await migrateOrders(db, { ...quiet, apply: true });
+    const r = await migrateOrders(db, {
+      apply: true,
+      scrub: true,
+      beforeWrite: (id) => db.doc(`orders/${id}`).update({ riderName: "Ravi" }).then(() => undefined),
+    });
+    expect([r.scrubbed, r.conflicts, r.conflictIds]).toEqual([0, 1, ["race-b"]]);
+    expect((await db.doc("orders/race-b").get()).get("payoutTotalPaise")).toBe(18000);
+    const again = await migrateOrders(db, { apply: true, scrub: true });
+    expect([again.scrubbed, again.conflictIds]).toEqual([1, []]);
   });
 
   it("Phase A builds ops from the order as it is when written, not the page snapshot (QA D1)", async () => {
@@ -209,7 +254,74 @@ describe("migrate-b3-riders", () => {
       beforeWrite: (id) => db.doc(`riders/${id}`).update({ fullName: "Raju M" }).then(() => undefined),
     });
     expect([r.scrubbed, r.conflicts]).toEqual([0, 1]);
+    expect(r.conflictIds).toEqual(["r1"]);
+    expect(migrateSummary("riders/{uid}.payout", { projectId: "demo-x", apply: true, scrub: false, startAfter: null }, r)).toContain("conflict ids (run again): r1");
     expect(changesOf(await migrateRiders(db, { ...quiet, apply: true }))).toBe(1);
+  });
+});
+
+describe("backfill-stats (QA D4 / R2-D6 / R2-D11)", () => {
+  beforeEach(wipe);
+  const DAY = "stats/daily/days/2026-12-01";
+  const r2 = (over: Record<string, unknown> = {}) => ({
+    status: "placed", placedAt, serviceAreaId: "pur", totalPaise: 20000, itemTotalPaise: 20000,
+    items: [{ productId: "p1", variantId: "v1", sellerId: "s1", quantity: 2, pricePaise: 10000 }],
+    ...over,
+  });
+
+  it("--diff is clean after the trigger counted; it finds a drift; --write fixes it and resets statsCounted", async () => {
+    // An R2 order (payout only in ops), an old order without ops, and a paged read.
+    await db.doc("orders/a").set(r2());
+    await ops("a").set({ payoutTotalPaise: 18000, marginTotalPaise: 2000, statsCounted: { payoutPaise: 0, marginPaise: 0 } });
+    await db.doc("orders/b").set(legacy({ serviceAreaId: "pur" }));
+    await applyOrderStats("bf-a", "a", undefined, r2());
+    await applyOrderStats("bf-b", "b", undefined, legacy({ serviceAreaId: "pur" }));
+
+    const clean = await backfillStats(db, "diff", { pageSize: 1 });
+    expect([clean.orders, clean.withOps]).toEqual([2, 1]);
+    expect(clean.docDiffs).toEqual([]);
+    expect(clean.countedDiffs).toEqual([]);
+    expect((await db.doc(DAY).get()).get("payoutPaise")).toBe(36000);
+
+    // Drift: a stats doc and an ops statsCounted are off.
+    await db.doc(DAY).update({ payoutPaise: 1 });
+    await ops("a").update({ statsCounted: { payoutPaise: 5, marginPaise: 2000 } });
+    const drift = await backfillStats(db, "diff");
+    expect(drift.docDiffs).toEqual([{ path: DAY, leaves: ["payoutPaise"] }]);
+    expect(drift.countedDiffs).toEqual(["a"]);
+    expect((await db.doc(DAY).get()).get("payoutPaise")).toBe(1); // diff writes nothing
+
+    const w = await backfillStats(db, "write");
+    expect([w.countedReset, w.conflicts]).toEqual([1, 0]);
+    expect((await db.doc(DAY).get()).get("payoutPaise")).toBe(36000);
+    expect((await ops("a").get()).get("statsCounted")).toEqual({ payoutPaise: 18000, marginPaise: 2000, home: { day: "2026-12-01", areaId: "pur" } });
+    const after = await backfillStats(db, "diff");
+    expect([after.docDiffs, after.countedDiffs]).toEqual([[], []]);
+  });
+
+  it("the dry run writes nothing", async () => {
+    await db.doc("orders/a").set(r2());
+    const r = await backfillStats(db, "dry");
+    expect([r.orders, r.statsDocs, r.written]).toEqual([1, 2, 0]);
+    expect((await db.doc(DAY).get()).exists).toBe(false);
+  });
+
+  it("requires --project; --diff and --write are exclusive", () => {
+    expect(() => parseBackfillArgs([])).toThrow("--project");
+    expect(() => parseBackfillArgs(["--project", "--write"])).toThrow("--project");
+    expect(parseBackfillArgs(["--project", "demo-x"])).toEqual({ projectId: "demo-x", mode: "dry" });
+    expect(parseBackfillArgs(["--project", "demo-x", "--diff"])).toEqual({ projectId: "demo-x", mode: "diff" });
+    expect(parseBackfillArgs(["--project", "demo-x", "--write"])).toEqual({ projectId: "demo-x", mode: "write" });
+    expect(() => parseBackfillArgs(["--project", "demo-x", "--diff", "--write"])).toThrow("not both");
+  });
+
+  it("exits 2 on --diff differences and 3 on --write conflicts (QA L2)", () => {
+    const clean = { docDiffs: [], countedDiffs: [], conflicts: 0 };
+    expect(backfillExitCode("diff", clean)).toBe(0);
+    expect(backfillExitCode("diff", { ...clean, countedDiffs: ["o1"] })).toBe(2);
+    expect(backfillExitCode("write", clean)).toBe(0);
+    expect(backfillExitCode("write", { ...clean, conflicts: 1 })).toBe(3);
+    expect(backfillExitCode("dry", { ...clean, conflicts: 1 })).toBe(0);
   });
 });
 
