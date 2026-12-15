@@ -8,15 +8,17 @@ import { type Point, isPoint } from "../dispatch/model";
  *   stops        {storeId: {address, lat, lng, phone}}   pickup stop contact / place
  *   lines        {opsLineKey: {payoutPaise, marginPaise}} per unit, frozen at order time
  *   sellerTotals, payoutTotalPaise, marginTotalPaise
- *   statsCounted {payoutPaise, marginPaise}               what stats/* already counts
+ *   statsCounted {payoutPaise, marginPaise, home?: {day, areaId}}
+ *                                                         what stats/* already counts, and where
  *
- * Rollout R1 (now): functions write this doc AND keep writing the old
- * fields on orders/{id} (pickups.{id}.address/lat/lng/phone,
- * items[].payoutPaise/marginPaise, sellerTotals, payoutTotalPaise,
- * marginTotalPaise). Every reader takes this doc first and falls back to
- * the old fields, field by field, so orders from before it (no ops doc yet)
- * keep working. R2 stops the old writes; Phase B of
- * scripts/migrate-b3-orders.ts then removes them.
+ * Rollout: R1 wrote this doc and kept writing the old fields on orders/{id}
+ * (pickups.{id}.address/lat/lng/phone, items[].payoutPaise/marginPaise,
+ * sellerTotals, payoutTotalPaise, marginTotalPaise). R2 (now) writes them
+ * only here: checkout writes the public stop map and items without money,
+ * and a partial cancel removes the old totals (creating this doc first for
+ * an order that has none). Readers still take this doc first and fall back
+ * to the old fields, field by field, for orders Phase B of
+ * scripts/migrate-b3-orders.ts hasn't scrubbed yet.
  *
  * Pure (no Firebase import) so the migration scripts can use it.
  */
@@ -36,9 +38,20 @@ export interface OpsLine {
   marginPaise: number;
 }
 
+/** The stats day and area an order's payout / margin is counted under. */
+export interface StatsHome {
+  day: string;
+  areaId: string | null;
+}
+
 export interface StatsCounted {
   payoutPaise: number;
   marginPaise: number;
+  /**
+   * Where it was counted (Batch 3 R2, QA D2). Missing (older docs, or
+   * nothing counted yet): the order's current day / area.
+   */
+  home?: StatsHome;
 }
 
 export interface OrderOps {
@@ -75,6 +88,33 @@ export function opsStopsOf(pickups: unknown): Record<string, OpsStop> {
     out[id] = { address: strOrNull(s.address), lat: numOrNull(s.lat), lng: numOrNull(s.lng), phone: strOrNull(s.phone) };
   }
   return out;
+}
+
+/**
+ * QA D7: the opsLineKeys that two or more lines share with different
+ * per-unit payout or margin. `lines` keeps one entry per key, so such an
+ * order can't be stored without losing an amount: checkout refuses it and
+ * the Phase B scrub skips it. Lines that share a key with the same amounts
+ * are fine. Lines without amounts (already scrubbed) are ignored.
+ */
+export function opsLineConflicts(items: unknown): string[] {
+  const seen = new Map<string, string>();
+  const out = new Set<string>();
+  for (const raw of Array.isArray(items) ? items : []) {
+    if (!isMap(raw) || !("payoutPaise" in raw || "marginPaise" in raw)) continue;
+    const k = opsLineKey(raw);
+    const amounts = `${int(raw.payoutPaise)}|${int(raw.marginPaise)}`;
+    const prev = seen.get(k);
+    if (prev == null) seen.set(k, amounts);
+    else if (prev !== amounts) out.add(k);
+  }
+  return [...out];
+}
+
+/** An order line without its payout / margin (what orders/{id}.items holds from R2). */
+export function withoutLineMoney<T extends Record<string, unknown>>(item: T): Omit<T, "payoutPaise" | "marginPaise"> {
+  const { payoutPaise: _p, marginPaise: _m, ...rest } = item;
+  return rest;
 }
 
 /** Per-unit payout and margin of each line. */

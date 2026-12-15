@@ -1,4 +1,5 @@
 import { cashToCollect } from "../wallet/model";
+import { type OpsData, type StatsHome, payoutTotalsOf } from "../orders/ops_model";
 /**
  * Report counters, written only by the `onOrderWritten` trigger (and the
  * `backfill-stats` script), read by the admin dashboard and reports so they
@@ -213,6 +214,13 @@ export function areaPath(areaId: string, day: string): string {
   return `${AREAS}/${DAYS}/${areaId}_${day}`;
 }
 
+/** Counts added to one day (and area) on top of `after − before`. */
+export interface ExtraCounts {
+  day: string;
+  areaId: string | null;
+  counts: Tree;
+}
+
 /**
  * The increments one order write makes, per stats document. Empty when the
  * write doesn't change anything counted (e.g. only `updatedAt`).
@@ -221,8 +229,8 @@ export function statsDeltas(
   before: Record<string, unknown> | undefined,
   after: Record<string, unknown> | undefined,
   withPayout = true,
-  /** Extra counts for the order's day (and area): the payout / margin change from ops. */
-  extra: { day: string; areaId: string | null; counts: Tree } | null = null,
+  /** Extra counts for a day (and area): the payout / margin change from ops (two homes when it moved). */
+  extra: ExtraCounts | ExtraCounts[] | null = null,
 ): StatsDelta[] {
   const docs = new Map<string, StatsDelta>();
   const apply = (c: Contribution | null, sign: 1 | -1) => {
@@ -238,12 +246,12 @@ export function statsDeltas(
   };
   apply(orderContribution(before, withPayout), -1);
   apply(orderContribution(after, withPayout), 1);
-  if (extra) {
-    const targets: [string, string | null][] = [[dailyPath(extra.day), null]];
-    if (extra.areaId) targets.push([areaPath(extra.areaId, extra.day), extra.areaId]);
+  for (const e of extra == null ? [] : Array.isArray(extra) ? extra : [extra]) {
+    const targets: [string, string | null][] = [[dailyPath(e.day), null]];
+    if (e.areaId) targets.push([areaPath(e.areaId, e.day), e.areaId]);
     for (const [path, areaId] of targets) {
-      const d = docs.get(path) ?? { path, day: extra.day, areaId, counts: {}, labels: {} };
-      addInto(d.counts, extra.counts, 1);
+      const d = docs.get(path) ?? { path, day: e.day, areaId, counts: {}, labels: {} };
+      addInto(d.counts, e.counts, 1);
       docs.set(path, d);
     }
   }
@@ -256,11 +264,32 @@ export function statsDeltas(
   return out;
 }
 
-/** Sums contributions into whole documents (backfill). */
-export function rebuild(orders: Record<string, unknown>[]): Map<string, StatsDelta> {
+/**
+ * Sums contributions into whole documents (backfill), counting payout /
+ * margin as the trigger does (Batch 3 R2, QA D4): an order with an ops doc
+ * in `opsById` counts its ops totals ([opsStatsCounted]); one without keeps
+ * the old counting from its own fields. Pass `orders` as a Map by order id
+ * for the ops lookup (a plain list counts every order the old way).
+ */
+export function rebuild(
+  orders: Record<string, unknown>[] | ReadonlyMap<string, Record<string, unknown>>,
+  opsById: ReadonlyMap<string, OpsData> = new Map(),
+): Map<string, StatsDelta> {
   const docs = new Map<string, StatsDelta>();
-  for (const o of orders) {
-    for (const d of statsDeltas(undefined, o)) {
+  const entries: [string | null, Record<string, unknown>][] = Array.isArray(orders)
+    ? orders.map((o) => [null, o])
+    : [...(orders as ReadonlyMap<string, Record<string, unknown>>)];
+  for (const [id, o] of entries) {
+    const ops = id != null ? opsById.get(id) : undefined;
+    let deltas: StatsDelta[];
+    if (ops) {
+      const counted = opsStatsCounted(o, ops);
+      const change = payoutDelta(counted, { payoutPaise: 0, marginPaise: 0 });
+      deltas = statsDeltas(undefined, o, false, change && counted.home ? { ...counted.home, counts: change } : null);
+    } else {
+      deltas = statsDeltas(undefined, o);
+    }
+    for (const d of deltas) {
       const cur = docs.get(d.path);
       if (!cur) {
         docs.set(d.path, { ...d, counts: addInto({}, d.counts, 1), labels: mergeLabels({}, d.labels) });
@@ -300,6 +329,81 @@ export function payoutWanted(order: Record<string, unknown> | undefined, totals:
   }
   return { payoutPaise: int(totals.payoutPaise), marginPaise: int(totals.marginPaise) };
 }
+
+/** The day and area an order counts under, or null (no placedAt / no data). */
+export function statsHomeOf(order: Record<string, unknown> | undefined): StatsHome | null {
+  const c = orderContribution(order, false);
+  return c ? { day: c.day, areaId: c.areaId } : null;
+}
+
+/** A valid stored `statsCounted.home`, or null. */
+export function storedHome(v: unknown): StatsHome | null {
+  if (!v || typeof v !== "object") return null;
+  const h = v as Record<string, unknown>;
+  if (typeof h.day !== "string" || !h.day) return null;
+  return { day: h.day, areaId: typeof h.areaId === "string" && h.areaId ? h.areaId : null };
+}
+
+/**
+ * Where an order's statsCounted payout / margin was counted (QA L1): the
+ * stored home, else the order's home before this event (what the older
+ * counting used), else its home now.
+ */
+export function countedHome(
+  stored: unknown,
+  before: Record<string, unknown> | undefined,
+  newHome: StatsHome | null,
+): StatsHome | null {
+  return storedHome(stored) ?? statsHomeOf(before) ?? newHome;
+}
+
+/**
+ * What a full rebuild counts for an order with an ops doc, and so the
+ * `statsCounted` backfill-stats --write saves: its wanted payout / margin
+ * at its current home (no home when it has none).
+ */
+export function opsStatsCounted(
+  order: Record<string, unknown> | undefined,
+  ops: OpsData,
+): PayoutCounts & { home?: StatsHome } {
+  const wanted = payoutWanted(order, payoutTotalsOf(order, ops));
+  const home = statsHomeOf(order);
+  return home ? { ...wanted, home } : wanted;
+}
+
+/**
+ * The trigger's payout / margin step (QA D2): counted at `oldHome` (the
+ * stored home, or the current one when missing), wanted at `newHome`.
+ * Same home: one delta `wanted − counted`. Moved (day or area changed):
+ * `−counted` at the old home and `+wanted` at the new one. Returns the
+ * extra counts (empty when nothing changes) and the statsCounted to save
+ * (null when nothing changes).
+ */
+export function payoutMove(
+  wanted: PayoutCounts,
+  counted: PayoutCounts,
+  oldHome: StatsHome | null,
+  newHome: StatsHome | null,
+): { extras: ExtraCounts[]; save: (PayoutCounts & { home: StatsHome }) | null } {
+  const from = oldHome ?? newHome;
+  const to = newHome ?? from;
+  if (!from || !to) return { extras: [], save: null };
+  const zero = { payoutPaise: 0, marginPaise: 0 };
+  if (from.day === to.day && from.areaId === to.areaId) {
+    const change = payoutDelta(wanted, counted);
+    if (!change) return { extras: [], save: null };
+    return { extras: [{ ...to, counts: change }], save: { ...pair(wanted), home: to } };
+  }
+  const out = payoutDelta(zero, counted);
+  const into = payoutDelta(wanted, zero);
+  const extras: ExtraCounts[] = [];
+  if (out) extras.push({ ...from, counts: out });
+  if (into) extras.push({ ...to, counts: into });
+  // Nothing counted and nothing wanted: just record the new home.
+  return { extras, save: { ...pair(wanted), home: to } };
+}
+
+const pair = (c: PayoutCounts): PayoutCounts => ({ payoutPaise: int(c.payoutPaise), marginPaise: int(c.marginPaise) });
 
 /** wanted − counted, as stats counts (null when nothing changes). */
 export function payoutDelta(wanted: PayoutCounts, counted: PayoutCounts): Tree | null {

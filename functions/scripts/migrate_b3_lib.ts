@@ -12,7 +12,8 @@
  * second run finds nothing to do. Writes carry a precondition on the doc's
  * update time, so a doc changed while the page ran is skipped (`conflicts`;
  * run again). Orders Phase A instead runs one transaction per order and
- * builds ops from the order as read in it.
+ * builds ops from the order as read in it. Skipped and conflicting doc ids
+ * are listed in the counts and the summary (for manual review).
  */
 import { FieldPath, FieldValue, type Firestore, type DocumentSnapshot, type Precondition } from "firebase-admin/firestore";
 import {
@@ -22,6 +23,7 @@ import {
   legacyStatsCounted,
   missingOpsFields,
   opsComplete,
+  opsLineConflicts,
   opsLineKey,
 } from "../src/orders/ops_model";
 import { maskUpi } from "../src/riders/model";
@@ -48,8 +50,18 @@ export interface MigrateCounts {
   unchanged: number;
   /** Phase B: left alone because the private doc is missing or lacks what would be removed. */
   skippedNoPrivate: number;
+  /**
+   * Orders Phase B (QA D7): left alone because two of its lines share an
+   * ops line key with different per-unit payout / margin (ops holds only
+   * one of them, so scrubbing would lose the other).
+   */
+  skippedDuplicateLine: number;
   /** Changed while the page ran (precondition failed): run again. */
   conflicts: number;
+  /** Ids behind skippedNoPrivate, skippedDuplicateLine and conflicts. */
+  skippedIds: string[];
+  duplicateLineIds: string[];
+  conflictIds: string[];
   /** Last doc id seen (pass as startAfter to resume). */
   lastId: string | null;
 }
@@ -61,9 +73,15 @@ const zero = (): MigrateCounts => ({
   scrubbed: 0,
   unchanged: 0,
   skippedNoPrivate: 0,
+  skippedDuplicateLine: 0,
   conflicts: 0,
+  skippedIds: [],
+  duplicateLineIds: [],
+  conflictIds: [],
   lastId: null,
 });
+
+type Outcome = "created" | "filled" | "scrubbed" | "unchanged" | "skippedNoPrivate" | "skippedDuplicateLine" | "conflicts";
 
 /** Changes made (or, in a dry run, that would be made). */
 export const changesOf = (c: MigrateCounts) => c.created + c.filled + c.scrubbed;
@@ -71,7 +89,7 @@ export const changesOf = (c: MigrateCounts) => c.created + c.filled + c.scrubbed
 const isMap = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const blank = (v: unknown) => v == null || (typeof v === "string" && v.trim() === "");
 
-type Work = (snap: DocumentSnapshot, priv: DocumentSnapshot) => Promise<keyof MigrateCounts>;
+type Work = (snap: DocumentSnapshot, priv: DocumentSnapshot) => Promise<Outcome>;
 
 async function eachPage(
   db: Firestore,
@@ -90,7 +108,13 @@ async function eachPage(
     if (page.empty) break;
     const privs = await db.getAll(...page.docs.map((d) => db.doc(privatePath(d.id))));
     const results = await Promise.all(page.docs.map((d, i) => work(d, privs[i])));
-    for (const r of results) (counts[r] as number) += 1;
+    results.forEach((r, n) => {
+      counts[r] += 1;
+      const id = page.docs[n].id;
+      if (r === "skippedNoPrivate") counts.skippedIds.push(id);
+      else if (r === "skippedDuplicateLine") counts.duplicateLineIds.push(id);
+      else if (r === "conflicts") counts.conflictIds.push(id);
+    });
     counts.scanned += page.size;
     cursor = page.docs[page.size - 1].id;
     counts.lastId = cursor;
@@ -101,7 +125,7 @@ async function eachPage(
 }
 
 /** Runs a write; a failed precondition (changed meanwhile) or an existing doc counts as a conflict. */
-async function guarded(write: () => Promise<unknown>, outcome: keyof MigrateCounts): Promise<keyof MigrateCounts> {
+async function guarded(write: () => Promise<unknown>, outcome: Outcome): Promise<Outcome> {
   try {
     await write();
     return outcome;
@@ -124,6 +148,8 @@ const sameAsRead = (snap: DocumentSnapshot): Precondition => ({ lastUpdateTime: 
  * Phase B removes items[].payoutPaise / marginPaise, sellerTotals,
  * payoutTotalPaise, marginTotalPaise and pickups.{id}.address / lat / lng /
  * phone. Run Phase B only after the functions stop writing them (R2).
+ * An order whose lines share an ops line key with different amounts is
+ * skipped (`skippedDuplicateLine`, QA D7).
  */
 export function migrateOrders(db: Firestore, opts: MigrateOptions): Promise<MigrateCounts> {
   const privatePath = (id: string) => `orders/${id}/${ORDER_PRIVATE}/${OPS_DOC}`;
@@ -167,6 +193,7 @@ export function migrateOrders(db: Firestore, opts: MigrateOptions): Promise<Migr
     const pickups = isMap(d.pickups) ? d.pickups : {};
     const itemHasMoney = (i: Record<string, unknown>) => "payoutPaise" in i || "marginPaise" in i;
     if (items.some((i) => itemHasMoney(i) && !isMap(lines[opsLineKey(i)]))) return "skippedNoPrivate";
+    if (opsLineConflicts(items).length) return "skippedDuplicateLine";
 
     const updates: [FieldPath, unknown][] = [];
     for (const f of ["sellerTotals", "payoutTotalPaise", "marginTotalPaise"]) {
@@ -190,6 +217,7 @@ export function migrateOrders(db: Firestore, opts: MigrateOptions): Promise<Migr
     }
     if (!updates.length) return "unchanged";
     if (!opts.apply) return "scrubbed";
+    await opts.beforeWrite?.(order.id);
     const [first, ...rest] = updates;
     return guarded(
       () => order.ref.update(first[0], first[1], ...rest.flatMap(([p, v]) => [p, v]), sameAsRead(order)),
@@ -314,7 +342,11 @@ export function summary(what: string, args: CliArgs, c: MigrateCounts): string {
   return [
     `${what} · ${phase} · project ${args.projectId} · ${args.apply ? "APPLIED" : "dry run (add --apply to write)"}`,
     `scanned ${c.scanned}; created ${c.created}; filled ${c.filled}; scrubbed ${c.scrubbed}; ` +
-      `unchanged ${c.unchanged}; skipped (no private doc) ${c.skippedNoPrivate}; conflicts ${c.conflicts}`,
+      `unchanged ${c.unchanged}; skipped (no private doc) ${c.skippedNoPrivate}; ` +
+      `skipped (duplicate line, D7) ${c.skippedDuplicateLine}; conflicts ${c.conflicts}`,
+    ...(c.skippedIds.length ? [`skipped ids (no private doc): ${c.skippedIds.join(", ")}`] : []),
+    ...(c.duplicateLineIds.length ? [`skipped ids (duplicate line): ${c.duplicateLineIds.join(", ")}`] : []),
+    ...(c.conflictIds.length ? [`conflict ids (run again): ${c.conflictIds.join(", ")}`] : []),
     `last id ${c.lastId ?? "-"} (resume with --startAfter ${c.lastId ?? "<id>"})`,
   ].join("\n");
 }

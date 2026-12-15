@@ -2,7 +2,8 @@ import { Timestamp } from "firebase-admin/firestore";
 import { describe, expect, it } from "vitest";
 import { nearAnyStore } from "../../src/dispatch/delivery";
 import { orderStops } from "../../src/dispatch/earnings";
-import { routeDistanceM } from "../../src/dispatch/pickups";
+import { buildPickupStops, publicStops, routeDistanceM } from "../../src/dispatch/pickups";
+import { sellerSummary } from "../../src/orders/quote";
 import { keepStoredOwnerFields, readSellerApplication, sellerApplicationProblems } from "../../src/marketplace/model";
 import { sellerOrderView } from "../../src/marketplace/seller_orders";
 import {
@@ -11,12 +12,26 @@ import {
   lineAmounts,
   missingOpsFields,
   opsComplete,
+  opsLineConflicts,
   opsLineKey,
   payoutTotalsOf,
   sellerTotalsOf,
   stopPoint,
+  withoutLineMoney,
 } from "../../src/orders/ops_model";
-import { payoutDelta, payoutMayChange, payoutWanted, statsDeltas } from "../../src/stats/model";
+import {
+  type StatsDelta,
+  countedHome,
+  opsStatsCounted,
+  payoutDelta,
+  payoutMayChange,
+  payoutMove,
+  payoutWanted,
+  rebuild,
+  statsDeltas,
+  statsHomeOf,
+  storedHome,
+} from "../../src/stats/model";
 
 const placedAt = Timestamp.fromMillis(Date.parse("2026-12-01T06:00:00Z"));
 
@@ -212,5 +227,153 @@ describe("seller application: blank means keep during the transition (D5)", () =
     expect(app.email).toBe("old@x.in");
     expect(app.payout).toEqual({ method: "upi", upiId: "new@ybl" });
     expect(payoutFromRequest).toBe(true);
+  });
+});
+
+describe("R2: the order carries no stop contacts and no money", () => {
+  const stores = new Map([
+    ["seller_sima", { id: "seller_sima", name: "Sima", sellerId: "sima", address: "Station Rd", lat: 23.33, lng: 86.36, phone: "+919800022222" }],
+    ["zs", { id: "zs", name: "Zyppi", sellerId: null, address: null, lat: 23.34, lng: 86.37, phone: null }],
+  ]);
+  const allocations = [
+    { storeId: "seller_sima", productId: "p1", variantId: "v1", name: "Ghee", unit: "1 L", take: 2 },
+    { storeId: "zs", productId: "p2", variantId: "v2", name: "Rice", unit: "5 kg", take: 1 },
+  ];
+
+  it("the public stop map keeps seq, storeName, sellerId, items, status, otpRequired only", () => {
+    const { stops } = buildPickupStops(allocations, stores, { lat: 23.35, lng: 86.38 });
+    const pub = publicStops(stops);
+    expect(Object.keys(pub).sort()).toEqual(["seller_sima", "zs"]);
+    for (const s of Object.values(pub)) {
+      expect(Object.keys(s).sort()).toEqual(["items", "otpRequired", "sellerId", "seq", "status", "storeName"]);
+    }
+    expect(pub.seller_sima).toMatchObject({ storeName: "Sima", sellerId: "sima", otpRequired: true, status: "pending" });
+    // ops still gets the full data from the same stops.
+    expect(buildOrderOps({ pickups: stops }, { payoutPaise: 0, marginPaise: 0 }).stops.seller_sima).toEqual({
+      address: "Station Rd", lat: 23.33, lng: 86.36, phone: "+919800022222",
+    });
+  });
+
+  it("sellerIds stay on the order; totals go to ops; items lose payout / margin", () => {
+    const o = order();
+    const summary = sellerSummary(o.items as never);
+    expect(summary.sellerIds).toEqual(["sima"]);
+    const ops = buildOrderOps({ items: o.items, ...summary }, { payoutPaise: 0, marginPaise: 0 });
+    expect([ops.payoutTotalPaise, ops.marginTotalPaise]).toEqual([18000, 12000]);
+    expect(ops.sellerTotals).toEqual({ sima: { itemTotalPaise: 20000, payoutPaise: 18000 } });
+    const pub = o.items.map(withoutLineMoney);
+    expect(pub[0]).toEqual({ productId: "p1", variantId: "v1", sellerId: "sima", quantity: 2, pricePaise: 10000 });
+    // The seller projection reads the same payout from ops.
+    expect(sellerOrderView({ ...o, items: pub, sellerStatus: { sima: "accepted" } }, "sima", null, ops).payoutPaise).toBe(18000);
+  });
+});
+
+describe("QA D7: duplicate ops line keys", () => {
+  const line = (sellerId: string, payoutPaise: number, marginPaise: number) => ({ productId: "p1", variantId: "v1", sellerId, payoutPaise, marginPaise });
+
+  it("flags only a key shared with different per-unit amounts", () => {
+    expect(opsLineConflicts([line("sima", 90, 10), line("raju", 80, 20)])).toEqual([]);
+    expect(opsLineConflicts([line("sima", 90, 10), line("sima", 90, 10)])).toEqual([]);
+    expect(opsLineConflicts([line("sima", 90, 10), line("sima", 85, 10)])).toEqual(["sima|p1|v1"]);
+    expect(opsLineConflicts([line("sima", 90, 10), line("sima", 90, 15), line("sima", 70, 5)])).toEqual(["sima|p1|v1"]);
+    // Scrubbed items (no amounts) can't conflict.
+    expect(opsLineConflicts([{ productId: "p1", variantId: "v1", sellerId: "sima" }, line("sima", 90, 10)])).toEqual([]);
+    expect(opsLineConflicts(undefined)).toEqual([]);
+  });
+});
+
+describe("QA D2: statsCounted.home and the defensive home move", () => {
+  const A = { day: "2026-12-01", areaId: "pur" };
+  const B = { day: "2026-12-02", areaId: "pur" };
+  const C = { day: "2026-12-01", areaId: "bnk" };
+
+  it("same home: one delta, saved with the home", () => {
+    expect(payoutMove({ payoutPaise: 9000, marginPaise: 1000 }, { payoutPaise: 18000, marginPaise: 2000 }, A, A)).toEqual({
+      extras: [{ ...A, counts: { payoutPaise: -9000, marginPaise: -1000 } }],
+      save: { payoutPaise: 9000, marginPaise: 1000, home: A },
+    });
+    expect(payoutMove({ payoutPaise: 5, marginPaise: 1 }, { payoutPaise: 5, marginPaise: 1 }, A, A)).toEqual({ extras: [], save: null });
+  });
+
+  it("moved day or area: −counted at the old home, +wanted at the new", () => {
+    const counted = { payoutPaise: 18000, marginPaise: 2000 };
+    for (const to of [B, C]) {
+      expect(payoutMove(counted, counted, A, to)).toEqual({
+        extras: [
+          { ...A, counts: { payoutPaise: -18000, marginPaise: -2000 } },
+          { ...to, counts: { payoutPaise: 18000, marginPaise: 2000 } },
+        ],
+        save: { ...counted, home: to },
+      });
+    }
+    // Moved and cancelled at once: only the withdrawal.
+    expect(payoutMove({ payoutPaise: 0, marginPaise: 0 }, counted, A, B).extras).toEqual([{ ...A, counts: { payoutPaise: -18000, marginPaise: -2000 } }]);
+  });
+
+  it("a missing home is the current home; no home at all changes nothing", () => {
+    const o = order();
+    expect(statsHomeOf(o)).toEqual(A);
+    expect(storedHome(undefined)).toBeNull();
+    expect(storedHome({ day: "2026-12-01" })).toEqual({ day: "2026-12-01", areaId: null });
+    expect(payoutMove({ payoutPaise: 1, marginPaise: 0 }, { payoutPaise: 0, marginPaise: 0 }, null, A).extras).toEqual([{ ...A, counts: { payoutPaise: 1, marginPaise: 0 } }]);
+    expect(payoutMove({ payoutPaise: 1, marginPaise: 0 }, { payoutPaise: 0, marginPaise: 0 }, null, null)).toEqual({ extras: [], save: null });
+  });
+
+  it("statsDeltas takes a list of extras (both homes)", () => {
+    const counted = { payoutPaise: 100, marginPaise: 10 };
+    const { extras } = payoutMove(counted, counted, A, B);
+    const paths = statsDeltas(undefined, undefined, false, extras).map((d) => [d.path, d.counts.payoutPaise]);
+    expect(paths).toEqual([
+      ["daily/days/2026-12-01", -100],
+      ["areas/days/pur_2026-12-01", -100],
+      ["daily/days/2026-12-02", 100],
+      ["areas/days/pur_2026-12-02", 100],
+    ]);
+  });
+});
+
+describe("QA D4: rebuild counts payout from ops, like the trigger", () => {
+  const sum = (deltas: StatsDelta[][]) => {
+    const t = new Map<string, number>();
+    for (const list of deltas) for (const d of list) t.set(d.path, (t.get(d.path) ?? 0) + Number(d.counts.payoutPaise ?? 0));
+    return t;
+  };
+
+  it("an R2 order (no money on it) counts its ops totals; an order without ops keeps the old counting", () => {
+    const r2 = { ...order(), items: order().items.map(withoutLineMoney) } as Record<string, unknown>;
+    delete r2.sellerTotals;
+    delete r2.payoutTotalPaise;
+    delete r2.marginTotalPaise;
+    const ops = { payoutTotalPaise: 18000, marginTotalPaise: 12000 };
+    const legacy = order({ payoutTotalPaise: 5000, marginTotalPaise: 700 });
+    const docs = rebuild(new Map([["r2", r2], ["old", legacy]]), new Map([["r2", ops]]));
+    const day = docs.get("daily/days/2026-12-01")!.counts;
+    expect([day.payoutPaise, day.marginPaise]).toEqual([23000, 12700]);
+    expect(docs.get("areas/days/pur_2026-12-01")!.counts.payoutPaise).toBe(23000);
+    // Without the ops map the R2 order's payout would be lost: the reason for D4.
+    expect(rebuild([r2, legacy]).get("daily/days/2026-12-01")!.counts.payoutPaise).toBe(5000);
+
+    // Trigger: create (statsCounted 0 → wanted) gives the same numbers.
+    const counted = opsStatsCounted(r2, ops);
+    const { extras } = payoutMove(counted, { payoutPaise: 0, marginPaise: 0 }, null, statsHomeOf(r2));
+    const trigger = sum([statsDeltas(undefined, r2, false, extras), statsDeltas(undefined, legacy)]);
+    expect(trigger.get("daily/days/2026-12-01")).toBe(23000);
+    expect(counted).toEqual({ payoutPaise: 18000, marginPaise: 12000, home: { day: "2026-12-01", areaId: "pur" } });
+  });
+
+  it("a cancelled ops order counts nothing for payout", () => {
+    const docs = rebuild(new Map([["c", order({ status: "cancelled" })]]), new Map([["c", { payoutTotalPaise: 18000, marginTotalPaise: 1 }]]));
+    expect(docs.get("daily/days/2026-12-01")!.counts.payoutPaise).toBeUndefined();
+    expect(opsStatsCounted(order({ status: "cancelled" }), { payoutTotalPaise: 18000 })).toMatchObject({ payoutPaise: 0, marginPaise: 0 });
+  });
+});
+
+describe("countedHome (QA L1)", () => {
+  const now = { day: "2026-12-02", areaId: "pur" };
+  it("prefers the stored home, then the pre-event home, then the current one", () => {
+    expect(countedHome({ day: "2026-11-30", areaId: "x" }, order(), now)).toEqual({ day: "2026-11-30", areaId: "x" });
+    expect(countedHome(undefined, order(), now)).toEqual(statsHomeOf(order()));
+    expect(countedHome({}, order({ placedAt: null }), now)).toEqual(now);
+    expect(countedHome(undefined, undefined, null)).toBeNull();
   });
 });

@@ -1,59 +1,34 @@
 /**
- * One-off: rebuilds stats/daily/days/* and stats/areas/days/* from every
- * order, with the same counting as the onOrderWritten trigger
- * (src/stats/model.ts), so the dashboard covers orders from before it.
- * Replaces the existing stats docs. Run it at a quiet time: an order written
- * while it runs may be counted twice or not at all (run it again to fix).
- * Dry run unless --write.
+ * Rebuilds stats/daily/days/* and stats/areas/days/* from every order, with
+ * the same counting as the onOrderWritten trigger (src/stats/model.ts):
+ * payout / margin from orders/{id}/private/ops where it exists (Batch 3
+ * R2, QA D4). Logic: scripts/backfill_stats_lib.ts.
  *
- *   npm --prefix functions run backfill-stats -- --project zippy-app-2024
- *   npm --prefix functions run backfill-stats -- --project zippy-app-2024 --write
+ * --project is required. Dry run by default.
+ *   --diff   compare with the stored stats docs and ops statsCounted; no writes.
+ *   --write  replace the stats docs and reset each ops doc's statsCounted.
+ *
+ * Run --diff first and --write only if it differs (decision R2-D6). Never
+ * --write with functions older than Batch 3 R2 deployed: they'd count
+ * payout from fields R2 no longer writes. Run it at a quiet time: an order
+ * written while it runs may be counted twice or not at all (run again).
+ *
+ *   npm --prefix functions run backfill-stats -- --project <id>
+ *   npm --prefix functions run backfill-stats -- --project <id> --diff
+ *   npm --prefix functions run backfill-stats -- --project <id> --write
  */
 import { initializeApp } from "firebase-admin/app";
-import { FieldValue, getFirestore } from "firebase-admin/firestore";
-import { AREAS, DAILY, DAYS, STATS, rebuild } from "../src/stats/model";
+import { getFirestore } from "firebase-admin/firestore";
+import { backfillExitCode, backfillStats, backfillSummary, parseBackfillArgs } from "./backfill_stats_lib";
 
-const args = process.argv.slice(2);
-const i = args.indexOf("--project");
-const projectId = i > -1 ? args[i + 1] : process.env.GCLOUD_PROJECT;
-const write = args.includes("--write");
-
-initializeApp(projectId ? { projectId } : undefined);
-const db = getFirestore();
+const args = parseBackfillArgs(process.argv.slice(2));
+initializeApp({ projectId: args.projectId });
 
 (async () => {
-  const orders = await db.collection("orders").get();
-  const docs = rebuild(orders.docs.map((d) => d.data()));
-  const old = [
-    ...(await db.collection(STATS).doc(DAILY).collection(DAYS).listDocuments()),
-    ...(await db.collection(STATS).doc(AREAS).collection(DAYS).listDocuments()),
-  ];
-  const days = [...docs.values()].filter((d) => !d.areaId).map((d) => d.day).sort();
-  console.log(
-    `${orders.size} orders → ${docs.size} stats docs (${days[0] ?? "-"} … ${days.at(-1) ?? "-"}); ` +
-      `${old.length} existing docs replaced.`,
-  );
-  if (!write) {
-    console.log("Dry run. Add --write to save.");
-    return;
-  }
-  const keep = new Set([...docs.keys()].map((p) => `${STATS}/${p}`));
-  const ops: ((b: FirebaseFirestore.WriteBatch) => void)[] = [
-    ...old.filter((r) => !keep.has(r.path)).map((r) => (b: FirebaseFirestore.WriteBatch) => b.delete(r)),
-    ...[...docs.values()].map((d) => (b: FirebaseFirestore.WriteBatch) =>
-      b.set(db.doc(`${STATS}/${d.path}`), {
-        ...d.counts,
-        date: d.day,
-        ...(d.areaId ? { areaId: d.areaId } : {}),
-        ...(Object.keys(d.labels).length ? { names: d.labels } : {}),
-        updatedAt: FieldValue.serverTimestamp(),
-      }),
-    ),
-  ];
-  for (let n = 0; n < ops.length; n += 400) {
-    const batch = db.batch();
-    for (const op of ops.slice(n, n + 400)) op(batch);
-    await batch.commit();
-  }
-  console.log(`Wrote ${docs.size} docs.`);
-})();
+  const r = await backfillStats(getFirestore(), args.mode, { log: (l) => console.log(l) });
+  console.log(backfillSummary(args, r));
+  process.exitCode = backfillExitCode(args.mode, r);
+})().catch((e) => {
+  console.error(e);
+  process.exit(1);
+});
