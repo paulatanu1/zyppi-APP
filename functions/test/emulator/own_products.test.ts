@@ -105,7 +105,7 @@ describe("seller's own new product", () => {
   it("is marked in the product's own write, the audit log says seller, no 'approved' push", async () => {
     const r = await submitProduct(await me(), peanuts());
     const p = (await db.doc(`products/${r.productId}`).get()).data()!;
-    expect(p).toMatchObject({ review: "pending", createdBySeller: SELLER });
+    expect(p).toMatchObject({ review: "pending", createdBySeller: SELLER, createdBySellerName: "Test Shop" });
     const logs = (await db.collection("auditLogs").where("target", "==", `products/${r.productId}`).get()).docs.map((d) => d.data());
     expect(logs).toHaveLength(1);
     expect(logs[0]).toMatchObject({ action: "product.create", role: "seller", via: "seller_auto", actorUid: "u-own" });

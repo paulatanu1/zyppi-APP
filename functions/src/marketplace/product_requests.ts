@@ -365,7 +365,7 @@ async function applyRequest(
     const saved = await saveProduct(
       actor,
       { ...payload, ...(productId ? { id: productId } : {}) },
-      { onCreate: { createdBySeller: sellerId, ...(opts.onCreate ?? {}) } },
+      { onCreate: { createdBySeller: sellerId, createdBySellerName: req.get("sellerName") ?? "", ...(opts.onCreate ?? {}) } },
     );
     productId = saved.id;
     const drafts = (req.get("listing") as ProductRequestInput["listing"] | undefined) ?? [];
