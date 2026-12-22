@@ -24,11 +24,32 @@ import { requireSeller } from "./sellers";
 /**
  * Sellers add or edit products through requests catalog staff review
  * (docs/MARKETPLACE.md → Seller app → Products): productRequests/{id}.
- * A new product from a seller, or an edit of one it created, goes live at
- * once when the seller is marked trusted (sellers/{id}.trustedCatalog).
- * Edits to Zyppi's master products always wait for review.
+ * A new product from any approved seller goes live at once (seller screen
+ * review, Add product, approved 2026-12-23), marked review: "pending" for
+ * catalog staff to check later; at most [OWN_PRODUCTS_PER_DAY] a day.
+ * Edits of a seller's own product go live at once only for trusted
+ * sellers (sellers/{id}.trustedCatalog). Edits to Zyppi's master products
+ * always wait for review.
  */
 export const PRODUCT_REQUESTS = "productRequests";
+
+/**
+ * A suggested sub-category (seller screen review, "New sub-category"):
+ * the product sells under the main category meanwhile; catalog staff
+ * create, rename or refuse it.
+ */
+export const CATEGORY_REQUESTS = "categoryRequests";
+
+/** New own products a seller can put live in a day (India time). */
+export const OWN_PRODUCTS_PER_DAY = 20;
+
+/** Midnight in India (UTC+5:30), as a UTC instant. */
+export function istDayStart(now: Date): Date {
+  const ist = 5.5 * 3600 * 1000;
+  const d = new Date(now.getTime() + ist);
+  d.setUTCHours(0, 0, 0, 0);
+  return new Date(d.getTime() - ist);
+}
 
 /** A product photo the seller uploaded to its own public folder. */
 export function sellerImageOk(url: unknown, sellerId: string): url is string {
@@ -143,9 +164,17 @@ export function readProductRequest(raw: Record<string, unknown>, sellerId: strin
 }
 
 /** Request: {productId?, name, description, categoryId, subcategoryId?, suggestedSubcategory?, imageUrl?, variants: [{id?, label, mrpPaise}]}. */
-export const sellerSubmitProduct = onCall(async (request) => {
-  const me = await requireSeller(request);
-  const { input, problems } = readProductRequest(request.data ?? {}, me.sellerId);
+export const sellerSubmitProduct = onCall(async (request) => submitProduct(await requireSeller(request), request.data ?? {}));
+
+/** The caller fields [submitProduct] needs (from requireSeller). */
+export interface SubmittingSeller {
+  uid: string;
+  sellerId: string;
+  seller: FirebaseFirestore.DocumentSnapshot;
+}
+
+export async function submitProduct(me: SubmittingSeller, data: Record<string, unknown>, now = new Date()) {
+  const { input, problems } = readProductRequest(data, me.sellerId);
   const catProblem = categoryProblem(await loadCategories(), input.product.categoryId, input.product.subcategoryId);
   if (catProblem) problems.push(catProblem);
   if (problems.length) throw new HttpsError("invalid-argument", problems.join("; "));
@@ -154,11 +183,26 @@ export const sellerSubmitProduct = onCall(async (request) => {
     input.product.details = await confirmOffSource(input.product.details, input.gtins);
   }
 
-  let ownProduct = !input.productId;
+  const isNew = !input.productId;
+  let ownProduct = isNew;
   if (input.productId) {
     const p = await db.collection("products").doc(input.productId).get();
     if (!p.exists) throw new HttpsError("not-found", "Product not found");
     ownProduct = p.get("createdBySeller") === me.sellerId;
+  }
+  // New own products go live at once: a daily cap keeps a bad actor from
+  // flooding the catalogue before staff look (the composite index
+  // productRequests(sellerId, at) exists).
+  if (isNew) {
+    const today = await db
+      .collection(PRODUCT_REQUESTS)
+      .where("sellerId", "==", me.sellerId)
+      .where("at", ">=", istDayStart(now))
+      .count()
+      .get();
+    if (today.data().count >= OWN_PRODUCTS_PER_DAY) {
+      throw new HttpsError("resource-exhausted", OWN_PRODUCTS_LIMIT);
+    }
   }
   const ref = db.collection(PRODUCT_REQUESTS).doc();
   await ref.create({
@@ -175,14 +219,37 @@ export const sellerSubmitProduct = onCall(async (request) => {
     submittedBy: me.uid,
     at: FieldValue.serverTimestamp(),
   });
-  // A new sub-category always waits for catalog staff, even for trusted sellers.
+  const auto: Actor = { uid: me.uid, role: "catalog", email: null };
+  if (isNew) {
+    // Live now under the chosen category; a suggested sub-category waits
+    // for catalog staff in categoryRequests (never created automatically).
+    const r = await applyRequest(auto, ref.id, "approve", "Seller's own product (live, Zyppi to check)", {
+      createSubcategory: false,
+    });
+    await db.collection(PRODUCTS).doc(r.productId!).update({ review: "pending" });
+    if (input.suggestedSubcategory) {
+      await db.collection(CATEGORY_REQUESTS).add({
+        sellerId: me.sellerId,
+        sellerName: me.seller.get("shopName") ?? "",
+        productId: r.productId,
+        parentId: input.product.categoryId,
+        name: input.suggestedSubcategory,
+        status: "pending",
+        at: FieldValue.serverTimestamp(),
+      });
+    }
+    return { requestId: ref.id, status: "approved", productId: r.productId };
+  }
+  // Edits of the seller's own product: trusted sellers only.
   if (ownProduct && me.seller.get("trustedCatalog") === true && !input.suggestedSubcategory) {
-    const auto: Actor = { uid: me.uid, role: "catalog", email: null };
     const r = await applyRequest(auto, ref.id, "approve", "Trusted seller (auto-approved)");
     return { requestId: ref.id, status: "approved", productId: r.productId };
   }
   return { requestId: ref.id, status: "pending" };
-});
+}
+
+/** Shown by the seller app (lib translations key ownProductsLimit). */
+export const OWN_PRODUCTS_LIMIT = "OWN_PRODUCTS_LIMIT";
 
 /**
  * Early, friendly duplicate check (the transactional reservation in
