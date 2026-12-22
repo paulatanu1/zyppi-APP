@@ -145,7 +145,14 @@ export {
   sellerAddStaff,
   sellerRemoveStaff,
 } from "./marketplace/sellers";
-export { sellerSubmitProduct, adminReviewProductRequest, adminSetSellerTrusted } from "./marketplace/product_requests";
+export {
+  sellerSubmitProduct,
+  adminReviewProductRequest,
+  adminSetSellerTrusted,
+  adminMarkProductChecked,
+  adminTakeDownSellerProduct,
+  adminResolveCategoryRequest,
+} from "./marketplace/product_requests";
 export { legalStatus, acceptLegal, adminPublishLegalDoc } from "./legal/legal";
 export { sellerSaveListing, adminSaveListing, sellerAdjustStock } from "./marketplace/listings";
 export {

@@ -17,7 +17,7 @@ import { writeAudit } from "../shared/audit";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
 import { listOnApproval } from "./listings";
-import { SELLERS } from "./model";
+import { LISTINGS, SELLERS } from "./model";
 import { notifySeller } from "./seller_notify";
 import { requireSeller } from "./sellers";
 
@@ -191,19 +191,9 @@ export async function submitProduct(me: SubmittingSeller, data: Record<string, u
     ownProduct = p.get("createdBySeller") === me.sellerId;
   }
   // New own products go live at once: a daily cap keeps a bad actor from
-  // flooding the catalogue before staff look (the composite index
-  // productRequests(sellerId, at) exists).
-  if (isNew) {
-    const today = await db
-      .collection(PRODUCT_REQUESTS)
-      .where("sellerId", "==", me.sellerId)
-      .where("at", ">=", istDayStart(now))
-      .count()
-      .get();
-    if (today.data().count >= OWN_PRODUCTS_PER_DAY) {
-      throw new HttpsError("resource-exhausted", OWN_PRODUCTS_LIMIT);
-    }
-  }
+  // flooding the catalogue before staff look. A counter in a transaction,
+  // so parallel calls can't get past it, and edits don't use it up.
+  if (isNew) await takeOwnProductSlot(me.sellerId, now);
   const ref = db.collection(PRODUCT_REQUESTS).doc();
   await ref.create({
     sellerId: me.sellerId,
@@ -219,14 +209,16 @@ export async function submitProduct(me: SubmittingSeller, data: Record<string, u
     submittedBy: me.uid,
     at: FieldValue.serverTimestamp(),
   });
-  const auto: Actor = { uid: me.uid, role: "catalog", email: null };
+  // Staff rights for this one step; the audit log records "seller".
+  const auto: Actor = { uid: me.uid, role: "catalog", email: null, via: "seller_auto" };
   if (isNew) {
     // Live now under the chosen category; a suggested sub-category waits
     // for catalog staff in categoryRequests (never created automatically).
-    const r = await applyRequest(auto, ref.id, "approve", "Seller's own product (live, Zyppi to check)", {
+    const r = await applyRequest(auto, ref.id, "approve", OWN_PRODUCT_NOTE, {
       createSubcategory: false,
+      onCreate: { review: "pending" },
+      notify: false,
     });
-    await db.collection(PRODUCTS).doc(r.productId!).update({ review: "pending" });
     if (input.suggestedSubcategory) {
       await db.collection(CATEGORY_REQUESTS).add({
         sellerId: me.sellerId,
@@ -250,6 +242,31 @@ export async function submitProduct(me: SubmittingSeller, data: Record<string, u
 
 /** Shown by the seller app (lib translations key ownProductsLimit). */
 export const OWN_PRODUCTS_LIMIT = "OWN_PRODUCTS_LIMIT";
+
+/** reviewNote on a seller's own product that went live at once. */
+export const OWN_PRODUCT_NOTE = "Seller's own product (live, Zyppi to check)";
+
+/** "2026-12-23": the India calendar day of [now]. */
+export function istDay(now: Date): string {
+  return new Date(istDayStart(now).getTime() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+/** sellers/{id}/limits/ownProducts: {day, count}. */
+export function ownProductsCounter(sellerId: string) {
+  return db.collection(SELLERS).doc(sellerId).collection("limits").doc("ownProducts");
+}
+
+/** Counts one new own product for today, or throws when the day's cap is used. */
+async function takeOwnProductSlot(sellerId: string, now: Date): Promise<void> {
+  const ref = ownProductsCounter(sellerId);
+  const day = istDay(now);
+  await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const count = snap.get("day") === day ? Number(snap.get("count") ?? 0) : 0;
+    if (count >= OWN_PRODUCTS_PER_DAY) throw new HttpsError("resource-exhausted", OWN_PRODUCTS_LIMIT);
+    tx.set(ref, { day, count: count + 1, at: FieldValue.serverTimestamp() });
+  });
+}
 
 /**
  * Early, friendly duplicate check (the transactional reservation in
@@ -291,6 +308,10 @@ async function confirmOffSource(details: ProductInput["details"], gtins: string[
 export interface ReviewOptions {
   /** Approve: create the seller's suggested sub-category (default true). */
   createSubcategory?: boolean;
+  /** Approve, new product: extra fields set when it is created (same transaction). */
+  onCreate?: Record<string, unknown>;
+  /** Tell the seller (default true; not for their own product going live). */
+  notify?: boolean;
   /** Approve: the name to create it under, when staff tidy the seller's wording. */
   subcategoryName?: string | null;
 }
@@ -339,11 +360,14 @@ async function applyRequest(
     const payload = { ...(req.get("payload") as Record<string, unknown>) };
     createdSubcategoryId = await resolveSuggestedSubcategory(actor, payload, req.get("suggestedSubcategory"), opts);
     if (createdSubcategoryId) payload.subcategoryId = createdSubcategoryId;
-    const saved = await saveProduct(actor, { ...payload, ...(productId ? { id: productId } : {}) });
+    // createdBySeller (and review, for a seller's own product) are written
+    // in the product's own transaction: a crash can't leave it unmarked.
+    const saved = await saveProduct(
+      actor,
+      { ...payload, ...(productId ? { id: productId } : {}) },
+      { onCreate: { createdBySeller: sellerId, ...(opts.onCreate ?? {}) } },
+    );
     productId = saved.id;
-    if (saved.created) {
-      await db.collection("products").doc(productId).update({ createdBySeller: sellerId, updatedAt: FieldValue.serverTimestamp() });
-    }
     const drafts = (req.get("listing") as ProductRequestInput["listing"] | undefined) ?? [];
     if (saved.created && drafts.some((l) => l.sellerPricePaise != null)) {
       // Variant ids are assigned on save, in the request's order.
@@ -367,7 +391,9 @@ async function applyRequest(
     reviewedBy: actor.uid,
     reviewedAt: FieldValue.serverTimestamp(),
   });
-  await notifySeller(sellerId, "", action === "approve" ? "product_approved" : "product_rejected");
+  if (opts.notify !== false) {
+    await notifySeller(sellerId, "", action === "approve" ? "product_approved" : "product_rejected");
+  }
   return { productId };
 }
 
@@ -393,4 +419,129 @@ export const adminSetSellerTrusted = onCall(async (request) => {
   await ref.update({ trustedCatalog: trusted });
   await writeAudit(actor, { action: "seller.trustedCatalog", target: ref.path, after: { trusted } });
   return { ok: true };
+});
+
+/** A seller's own product that went live at once: products/{id}.review. */
+function sellerProduct(id: unknown) {
+  if (typeof id !== "string" || !id || id.length > 128) throw new HttpsError("invalid-argument", "Invalid product");
+  return db.collection(PRODUCTS).doc(id);
+}
+
+/** Catalog staff: a seller's own product looks right. Request: {productId}. */
+export const adminMarkProductChecked = onCall(async (request) => {
+  const actor = requireRole(request, ["catalog"]);
+  const ref = sellerProduct(request.data?.productId);
+  await db.runTransaction(async (tx) => {
+    const p = await tx.get(ref);
+    if (!p.exists) throw new HttpsError("not-found", "Product not found");
+    if (p.get("review") !== "pending") throw new HttpsError("failed-precondition", "Already checked");
+    tx.update(ref, { review: "checked", reviewedBy: actor.uid, reviewedAt: FieldValue.serverTimestamp() });
+    writeAudit(actor, { action: "product.checked", target: ref.path, before: { review: "pending" }, after: { review: "checked" } }, tx);
+  });
+  return { ok: true };
+});
+
+/**
+ * Catalog staff: a seller's own product is wrong (bad name, photo, wrong
+ * item). Hidden from customers and every shop's listing of it switched
+ * off (offers follow through onListingWritten); the barcode stays with
+ * it so the same pack can't be re-added under a new name. The seller who
+ * made it is told why. Request: {productId, reason}.
+ */
+export const adminTakeDownSellerProduct = onCall(async (request) => {
+  const actor = requireRole(request, ["catalog"]);
+  const ref = sellerProduct(request.data?.productId);
+  const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 300) : "";
+  if (reason.length < 3) throw new HttpsError("invalid-argument", "Tell the seller why");
+  const p = await ref.get();
+  if (!p.exists) throw new HttpsError("not-found", "Product not found");
+  const sellerId = p.get("createdBySeller") as string | undefined;
+  if (!sellerId) throw new HttpsError("failed-precondition", "Not a seller's product: edit it in Products");
+  await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    tx.update(ref, {
+      isActive: false,
+      review: "taken_down",
+      reviewNote: reason,
+      reviewedBy: actor.uid,
+      reviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    writeAudit(
+      actor,
+      {
+        action: "product.takeDown",
+        target: ref.path,
+        before: { isActive: fresh.get("isActive") ?? null, review: fresh.get("review") ?? null },
+        after: { isActive: false, review: "taken_down", reason },
+      },
+      tx,
+    );
+  });
+  // Listings of this product (a few shops at most: it's new), in pages.
+  let switchedOff = 0;
+  for (;;) {
+    const page = await db.collection(LISTINGS).where("productId", "==", ref.id).where("isActive", "==", true).limit(200).get();
+    if (page.empty) break;
+    const b = db.batch();
+    page.docs.forEach((d) => b.update(d.ref, { isActive: false, updatedAt: FieldValue.serverTimestamp() }));
+    await b.commit();
+    switchedOff += page.size;
+    if (page.size < 200) break;
+  }
+  await notifySeller(sellerId, "", "product_taken_down", { productId: ref.id, reason });
+  return { ok: true, switchedOff };
+});
+
+/**
+ * Catalog staff: a seller's suggested sub-category. Approve creates it (or
+ * uses one with the same name under that category; staff may rename it)
+ * and moves the seller's product into it. Refuse leaves the product in
+ * its main category. Request: {requestId, action: approve|reject, name?, reason?}.
+ */
+export const adminResolveCategoryRequest = onCall(async (request) => {
+  const actor = requireRole(request, ["catalog"]);
+  const action = request.data?.action;
+  if (action !== "approve" && action !== "reject") throw new HttpsError("invalid-argument", "Invalid action");
+  const id = request.data?.requestId;
+  if (typeof id !== "string" || !id || id.length > 128) throw new HttpsError("invalid-argument", "Invalid request");
+  const ref = db.collection(CATEGORY_REQUESTS).doc(id);
+  const req = await ref.get();
+  if (!req.exists) throw new HttpsError("not-found", "Request not found");
+  if (req.get("status") !== "pending") throw new HttpsError("failed-precondition", "Already resolved");
+  const reason = typeof request.data?.reason === "string" ? request.data.reason.trim().slice(0, 300) : "";
+  const sellerId = req.get("sellerId") as string;
+  const parentId = req.get("parentId") as string;
+  const productId = (req.get("productId") as string | null) ?? null;
+  let subcategoryId: string | null = null;
+  if (action === "approve") {
+    const override = readSuggestedSubcategory(request.data?.name);
+    if (override.problem) throw new HttpsError("invalid-argument", override.problem);
+    const name = override.name ?? (req.get("name") as string);
+    const cats = await loadCategories();
+    if (!cats.some((c) => c.id === parentId && !c.parentId)) throw new HttpsError("failed-precondition", "Its category no longer exists");
+    const existing = cats.find((c) => c.parentId === parentId && c.name.toLowerCase() === name.toLowerCase());
+    subcategoryId = existing ? existing.id : (await saveCategory(actor, { name, parentId })).id;
+    if (productId) {
+      const p = db.collection(PRODUCTS).doc(productId);
+      await db.runTransaction(async (tx) => {
+        const snap = await tx.get(p);
+        // Only if staff haven't moved it since.
+        if (snap.exists && snap.get("categoryId") === parentId && !snap.get("subcategoryId")) {
+          tx.update(p, { subcategoryId, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor.uid });
+          writeAudit(actor, { action: "product.update", target: p.path, before: { subcategoryId: null }, after: { subcategoryId } }, tx);
+        }
+      });
+    }
+  }
+  await ref.update({
+    status: action === "approve" ? "approved" : "rejected",
+    subcategoryId,
+    reviewNote: reason || null,
+    reviewedBy: actor.uid,
+    reviewedAt: FieldValue.serverTimestamp(),
+  });
+  await writeAudit(actor, { action: `categoryRequest.${action}`, target: ref.path, after: { subcategoryId, reason: reason || null } });
+  await notifySeller(sellerId, "", action === "approve" ? "subcategory_added" : "subcategory_refused", productId ? { productId } : {});
+  return { ok: true, subcategoryId };
 });

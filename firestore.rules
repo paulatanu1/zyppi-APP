@@ -803,6 +803,13 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // A seller's suggested sub-category (adminResolveCategoryRequest).
+    match /categoryRequests/{id} {
+      allow read: if hasRole(['catalog', 'ops'])
+        || (signedIn() && request.auth.token.get('sellerId', '') == resource.data.sellerId);
+      allow write: if false;
+    }
+
     // What customers see: price, MRP, seller name / rating, stock flag.
     // get public, list signed in (as products, D2).
     match /offers/{id} {

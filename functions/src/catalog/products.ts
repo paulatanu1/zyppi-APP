@@ -139,6 +139,8 @@ function readInput(raw: Record<string, unknown>): ProductInput {
 export async function saveProduct(
   actor: Actor,
   raw: Record<string, unknown>,
+  /** Extra fields written only when the product is created, in the same transaction. */
+  opts: { onCreate?: Record<string, unknown> } = {},
 ): Promise<{ id: string; created: boolean }> {
   const input = readInput(raw);
   assertProduct(input);
@@ -175,7 +177,7 @@ export async function saveProduct(
       ...productDoc(input, variants),
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: actor.uid,
-      ...(before ? {} : { createdAt: FieldValue.serverTimestamp() }),
+      ...(before ? {} : { createdAt: FieldValue.serverTimestamp(), ...(opts.onCreate ?? {}) }),
     };
     tx.set(ref, doc, { merge: true });
     plan.add.forEach((a, i) => {

@@ -31,6 +31,12 @@ export interface Actor {
   uid: string;
   role: Role;
   email: string | null;
+  /**
+   * Set when the server acts for a seller with staff rights (a seller's
+   * own new product goes live at once): the audit log then says "seller",
+   * never catalog staff.
+   */
+  via?: "seller_auto";
 }
 
 /**

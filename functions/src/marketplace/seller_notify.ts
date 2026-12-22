@@ -20,6 +20,9 @@ export type SellerEvent =
   | "licence_expired"
   | "product_approved"
   | "product_rejected"
+  | "product_taken_down"
+  | "subcategory_added"
+  | "subcategory_refused"
   | "return_coming"
   | "return_picked"
   | "return_arrived";
@@ -34,6 +37,9 @@ const TEXT: Record<SellerEvent, { title: string; body: string }> = {
   licence_expired: { title: "FSSAI licence expired", body: "Your products are paused. Upload your renewed licence." },
   product_approved: { title: "Product approved", body: "Set your price and stock to start selling it." },
   product_rejected: { title: "Product not approved", body: "Open the app to see why and fix it." },
+  product_taken_down: { title: "Product taken down", body: "Zyppi removed one of your products. Open the app to see why." },
+  subcategory_added: { title: "Sub-category added", body: "Your new sub-category is live and your product is in it." },
+  subcategory_refused: { title: "Sub-category not added", body: "Your product stays in its main category." },
   return_coming: { title: "Return coming", body: "A customer is returning items to your store. A rider will bring them." },
   return_picked: { title: "Return on the way", body: "The rider has collected the return and is coming to your store." },
   return_arrived: { title: "Rider here with a return", body: "Check the items and enter the rider's return code to receive them." },

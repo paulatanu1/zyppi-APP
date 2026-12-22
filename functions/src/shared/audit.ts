@@ -21,7 +21,8 @@ export function writeAudit(actor: Actor, entry: AuditEntry, tx?: Transaction): v
   const row = {
     actorUid: actor.uid,
     actorEmail: actor.email,
-    role: actor.role,
+    role: actor.via ? "seller" : actor.role,
+    ...(actor.via ? { via: actor.via } : {}),
     action: entry.action,
     target: entry.target,
     before: clean(entry.before ?? null),
