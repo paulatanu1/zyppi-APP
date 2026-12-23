@@ -15,7 +15,9 @@ import 'package:zippy/features/notifications/application/notifications_providers
 import 'package:zippy/features/notifications/domain/app_notification.dart';
 
 /// Account → Notifications: order updates, offers and messages from
-/// Zyppi, newest first. Tap opens what it's about; swipe removes it.
+/// Zyppi, newest first, grouped by day in white cards (UI review
+/// 2026-12-23). Order updates get an icon and colour per status. Tap opens
+/// what it's about; swipe removes it.
 class NotificationsScreen extends ConsumerWidget {
   const NotificationsScreen({super.key});
 
@@ -30,22 +32,27 @@ class NotificationsScreen extends ConsumerWidget {
     final z = context.z;
     return SettingsScaffold<List<AppNotification>>(
       title: 'notifications'.tr(),
+      subtitle: unread.isEmpty
+          ? null
+          : 'newCount'.tr(args: ['${unread.length}']),
       icon: Icons.notifications_none_rounded,
       async: async,
       onRetry: () => ref.invalidate(notificationsProvider),
       trailing: unread.isEmpty
           ? null
-          : TextButton(
+          : TextButton.icon(
               style: TextButton.styleFrom(
                 foregroundColor: z.headerInk,
                 backgroundColor: z.headerInk.withValues(alpha: .16),
                 shape: const StadiumBorder(),
+                padding: const EdgeInsets.symmetric(horizontal: ZSpace.x3),
               ),
               onPressed: () => ref
                   .read(notificationsRepositoryProvider)
                   .markAllRead(unread)
                   .catchError(showError),
-              child: Text('markAllRead'.tr()),
+              icon: const Icon(Icons.check_rounded, size: 18),
+              label: Text('markAllRead'.tr()),
             ),
       builder: (items) => items.isEmpty ? const _Empty() : _List(items: items),
     );
@@ -60,33 +67,92 @@ class _List extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final z = context.z;
+    final t = Theme.of(context).textTheme;
+    final now = DateTime.now();
+    final locale = context.locale;
+
+    // Consecutive entries of the same day share a label and a card (the
+    // list is already newest first). Entries without a time go last.
+    final groups = <(String, List<AppNotification>)>[];
+    for (final n in items) {
+      final day = n.at == null ? '' : notificationDay(n.at!, now, locale);
+      if (groups.isEmpty || groups.last.$1 != day) {
+        groups.add((day, [n]));
+      } else {
+        groups.last.$2.add(n);
+      }
+    }
+
+    var index = 0;
     return RefreshIndicator(
       onRefresh: () async => ref.invalidate(notificationsProvider),
-      child: ListView.separated(
-        padding: const EdgeInsets.symmetric(vertical: ZSpace.x2),
-        itemCount: items.length,
-        separatorBuilder: (_, _) => Divider(height: 1, color: z.line),
-        itemBuilder: (context, i) {
-          final n = items[i];
-          return ZEntrance(
-            index: i < 10 ? i : 10,
-            child: Dismissible(
-              key: ValueKey(n.id),
-              direction: DismissDirection.endToStart,
-              background: Container(
-                color: z.dangerSoft,
-                alignment: Alignment.centerRight,
-                padding: const EdgeInsets.symmetric(horizontal: ZSpace.x5),
-                child: Icon(Icons.delete_outline_rounded, color: z.danger),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(
+          ZSpace.screen,
+          ZSpace.x2,
+          ZSpace.screen,
+          ZSpace.x8,
+        ),
+        children: [
+          for (final (day, entries) in groups) ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                ZSpace.x1,
+                ZSpace.x3,
+                ZSpace.x1,
+                ZSpace.x2,
               ),
-              onDismissed: (_) => ref
-                  .read(notificationsRepositoryProvider)
-                  .remove(n.id)
-                  .catchError(showError),
-              child: _Tile(n: n, onTap: () => _open(context, ref, n)),
+              child: Text(
+                day.toUpperCase(),
+                style: t.labelSmall!.copyWith(
+                  color: z.ink3,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: .8,
+                ),
+              ),
             ),
-          );
-        },
+            ZEntrance(
+              index: index < 10 ? index++ : 10,
+              child: Container(
+                decoration: z.card(),
+                clipBehavior: Clip.antiAlias,
+                child: Column(
+                  children: [
+                    for (final (i, n) in entries.indexed) ...[
+                      if (i > 0)
+                        Divider(
+                          height: 1,
+                          indent: ZSpace.x4 + ZSize.touch - 4 + ZSpace.x3,
+                          color: z.line,
+                        ),
+                      Dismissible(
+                        key: ValueKey(n.id),
+                        direction: DismissDirection.endToStart,
+                        background: Container(
+                          color: z.dangerSoft,
+                          alignment: AlignmentDirectional.centerEnd,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: ZSpace.x5,
+                          ),
+                          child: Icon(
+                            Icons.delete_outline_rounded,
+                            color: z.danger,
+                          ),
+                        ),
+                        onDismissed: (_) => ref
+                            .read(notificationsRepositoryProvider)
+                            .remove(n.id)
+                            .catchError(showError),
+                        child: _Tile(n: n, onTap: () => _open(context, ref, n)),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -125,11 +191,14 @@ class _Tile extends StatelessWidget {
     final z = context.z;
     final t = Theme.of(context).textTheme;
     final (icon, bg, fg) = switch (n.kind) {
-      AppNotificationKind.order => (
-        Icons.shopping_bag_outlined,
-        z.brandSoft,
-        z.brandText,
-      ),
+      // data.status comes from functions/src/push.ts (pushOrderStatus).
+      AppNotificationKind.order => switch (n.data['status']) {
+        'delivered' => (Icons.check_rounded, z.okSoft, z.ok),
+        'out_for_delivery' => (Icons.pedal_bike_rounded, z.warnSoft, z.warn),
+        'packed' => (Icons.inventory_2_outlined, z.brandSoft, z.brandText),
+        'cancelled' => (Icons.close_rounded, z.dangerSoft, z.danger),
+        _ => (Icons.shopping_bag_outlined, z.brandSoft, z.brandText),
+      },
       AppNotificationKind.offer => (Icons.local_offer_outlined, z.okSoft, z.ok),
       AppNotificationKind.support => (
         Icons.support_agent_rounded,
@@ -144,7 +213,7 @@ class _Tile extends StatelessWidget {
     };
     final when = n.at == null
         ? ''
-        : notificationTime(n.at!, DateTime.now(), context.locale);
+        : notificationClock(n.at!, DateTime.now(), context.locale);
 
     return Semantics(
       button: true,
@@ -152,9 +221,9 @@ class _Tile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Container(
-          color: n.read ? null : z.brandSoft.withValues(alpha: 0.35),
+          color: z.surface,
           padding: const EdgeInsets.symmetric(
-            horizontal: ZSpace.screen,
+            horizontal: ZSpace.x4,
             vertical: ZSpace.x3,
           ),
           child: Row(
@@ -182,10 +251,10 @@ class _Tile extends StatelessWidget {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: t.labelLarge!.copyWith(
-                              color: z.ink,
+                              color: n.read ? z.ink2 : z.ink,
                               fontWeight: n.read
-                                  ? FontWeight.w500
-                                  : FontWeight.w700,
+                                  ? FontWeight.w600
+                                  : FontWeight.w800,
                             ),
                           ),
                         ),
@@ -266,21 +335,28 @@ class _Empty extends StatelessWidget {
   }
 }
 
-/// "Just now", "5 min ago", "3 h ago", "Yesterday", or the date.
-String notificationTime(DateTime at, DateTime now, Locale locale) {
+/// A row's time: "Just now", "5 min ago" within the hour, else the
+/// clock time ("10:42 PM"); the day is the group label above.
+String notificationClock(DateTime at, DateTime now, Locale locale) {
   final diff = now.difference(at);
   if (diff.inMinutes < 1) return 'justNow'.tr();
   if (diff.inHours < 1) {
     return 'minutesAgo'.tr(args: ['${diff.inMinutes}']);
   }
-  if (diff.inHours < 24 && now.day == at.day) {
-    return 'hoursAgo'.tr(args: ['${diff.inHours}']);
-  }
-  final yesterday = DateTime(now.year, now.month, now.day - 1);
-  if (at.year == yesterday.year &&
-      at.month == yesterday.month &&
-      at.day == yesterday.day) {
+  return DateFormat.jm(locale.toLanguageTag()).format(at);
+}
+
+/// A group label: "Today", "Yesterday", or the date ("20 Dec").
+String notificationDay(DateTime at, DateTime now, Locale locale) {
+  bool same(DateTime a, DateTime b) =>
+      a.year == b.year && a.month == b.month && a.day == b.day;
+  if (same(at, now)) return 'today'.tr();
+  if (same(at, DateTime(now.year, now.month, now.day - 1))) {
     return 'yesterday'.tr();
   }
-  return DateFormat.MMMd(locale.toLanguageTag()).format(at);
+  final sameYear = at.year == now.year;
+  return DateFormat(
+    sameYear ? 'd MMM' : 'd MMM y',
+    locale.toLanguageTag(),
+  ).format(at);
 }

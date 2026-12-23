@@ -72,20 +72,21 @@ class SettingsScaffold<T> extends StatelessWidget {
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          // Same compact band as ZHeroScaffold; the body starts under it
+          // (no overlap, so scrolled rows can't slide into the band).
           ZHero(
             title: title,
             subtitle: subtitle,
             trailing: trailing,
-            art: icon == null ? null : ZHeroArt(icon: icon),
+            compact: true,
+            bottomPadding: ZHero.compactBottomPadding,
+            art: icon == null ? null : ZHeroArt(icon: icon, size: 56),
           ),
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -22),
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                child: body,
-              ),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: body,
             ),
           ),
         ],

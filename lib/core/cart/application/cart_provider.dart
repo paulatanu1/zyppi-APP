@@ -417,15 +417,26 @@ class CartNotifier extends StateNotifier<CartState> {
         }
         // Clean and gone from the server: removed elsewhere, drop it.
       }
+      // Server rows that can't be shown (product gone or inactive, or a
+      // seller's offer gone). placeOrder would refuse the whole cart over
+      // them, and the user can't see them to remove them, so they are
+      // deleted from the server below.
+      final stale = <String>[];
       for (final entry in serverByKey.entries) {
         final item = entry.value;
         if (dirty.contains(entry.key)) continue;
         final product = known[item.productId];
         final variant = product?.variants.where((v) => v.id == item.variantId);
-        if (variant == null || variant.isEmpty) continue;
+        if (variant == null || variant.isEmpty) {
+          stale.add(entry.key);
+          continue;
+        }
         final offer = item.offerId == null ? null : offers[item.offerId];
         // A seller's offer that no longer exists can't be bought.
-        if (item.offerId != null && offer == null) continue;
+        if (item.offerId != null && offer == null) {
+          if (marketplace != null) stale.add(entry.key);
+          continue;
+        }
         merged.add(
           CartLine(
             product: product!,
@@ -439,6 +450,14 @@ class CartNotifier extends StateNotifier<CartState> {
       final (clamped, over) = withinLimits(merged);
       _setLines(clamped);
       over.forEach(_markChanged);
+      // Best effort: a failed delete is retried by the next pull.
+      for (final key in stale) {
+        unawaited(
+          repo
+              .setQuantity(CartItem(productId: '', variantId: key, quantity: 0))
+              .catchError((Object _) {}),
+        );
+      }
     } catch (error) {
       // Offline etc.: keep showing the local cart; only surface an error
       // when there's nothing local to show.

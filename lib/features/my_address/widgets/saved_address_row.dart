@@ -11,10 +11,22 @@ class SavedAddressRow extends StatelessWidget {
   /// e.g. My Address's edit/delete menu.
   final Widget? trailing;
 
-  const SavedAddressRow({super.key, required this.address, this.trailing});
+  /// My Address: only the default address gets the purple tile (others
+  /// grey), so it stands out in the grouped list.
+  final bool emphasiseDefault;
+
+  const SavedAddressRow({
+    super.key,
+    required this.address,
+    this.trailing,
+    this.emphasiseDefault = false,
+  });
 
   @override
   Widget build(BuildContext context) {
+    final z = context.z;
+    final brandTile = !emphasiseDefault || address.isDefault;
+    final label = address.label.toLowerCase();
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: ZSpace.x2),
       child: Row(
@@ -23,14 +35,16 @@ class SavedAddressRow extends StatelessWidget {
             width: 40,
             height: 40,
             decoration: BoxDecoration(
-              color: context.z.brandSoft,
+              color: brandTile ? z.brandSoft : z.surface2,
               borderRadius: BorderRadius.circular(ZRadius.input),
             ),
             child: Icon(
-              address.label.toLowerCase() == 'work'
+              label == 'work'
                   ? Icons.work_outline
+                  : label == 'other' && emphasiseDefault
+                  ? Icons.location_on_outlined
                   : Icons.home_outlined,
-              color: context.z.brand,
+              color: brandTile ? z.brand : z.ink2,
             ),
           ),
           const SizedBox(width: ZSpace.x3),

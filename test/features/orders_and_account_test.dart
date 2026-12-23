@@ -12,6 +12,7 @@ import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/features/account/presentation/account_screen.dart';
 import 'package:zippy/features/your_order/application/orders_provider.dart';
 import 'package:zippy/features/your_order/presentation/your_order_screen.dart';
+import 'package:zippy/features/your_order/widgets/your_order_widget.dart';
 
 import '../helpers/localized_app.dart';
 
@@ -36,7 +37,7 @@ Order _order(String id, OrderStatus status, {int? eta, int items = 1}) => Order(
   tipPaise: 0,
   discountPaise: 0,
   totalPaise: 10000 * items,
-  paymentMethod: 'upi',
+  paymentMethod: 'UPI', // upiPaymentMethod
   etaMinutes: eta,
 );
 
@@ -76,7 +77,17 @@ void main() {
 
       expect(find.text('Track order · arriving in 6 min'), findsOneWidget);
       expect(find.text('Reorder'), findsOneWidget);
-      expect(find.text('+4'), findsOneWidget); // 7 items, 3 photos shown
+      // First line's name × qty, then how many other lines.
+      expect(find.text('Item 0 ×1  +6 more'), findsOneWidget);
+      expect(find.text('7 items · UPI'), findsOneWidget);
+
+      // The date sits at the card's right edge (it used to float mid-card
+      // when badge and date split the row in half).
+      final card = tester.getRect(find.byType(YourOrderWidget).first);
+      final date = tester.getRect(
+        find.textContaining(RegExp(r'^5 Nov · 7:42\sPM$')).first,
+      );
+      expect(date.right, moreOrLessEquals(card.right - 16, epsilon: 1));
 
       await tester.tap(find.text('Active'));
       await tester.pumpAndSettle();
@@ -91,6 +102,9 @@ void main() {
       expect(find.text('Track order · arriving in 6 min'), findsNothing);
       // Chip + the card's badge.
       expect(find.text('Cancelled'), findsNWidgets(2));
+      // Cancelled orders can be ordered again or opened.
+      expect(find.text('Order again'), findsOneWidget);
+      expect(find.text('Order info'), findsOneWidget);
     });
 
     for (final dark in [false, true]) {

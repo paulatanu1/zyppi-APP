@@ -227,6 +227,34 @@ void main() {
     cart.dispose();
   });
 
+  testWidgets('a server row for a deleted product is removed on sync', (
+    tester,
+  ) async {
+    remote.server['v1'] = CartItem(
+      productId: 'p1',
+      variantId: 'v1',
+      quantity: 1,
+    );
+    // p9 is not in the catalog: deleted or switched off.
+    remote.server['v9'] = CartItem(
+      productId: 'p9',
+      variantId: 'v9',
+      quantity: 1,
+    );
+
+    final cart = build();
+    await tester.pump();
+
+    expect(cart.state.lines.map((l) => l.variant.id), ['v1']);
+    expect(remote.server.keys, ['v1']); // placeOrder no longer sees v9
+    expect(
+      remote.writes.where((w) => w.quantity == 0).map((w) => w.variantId),
+      ['v9'],
+    );
+
+    cart.dispose();
+  });
+
   testWidgets('clear resets tip and coupon for the next order', (tester) async {
     final cart = build(withRemote: false);
     cart.setQuantity(product: _apple, variant: _appleKg, quantity: 1);
