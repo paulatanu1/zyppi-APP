@@ -48,15 +48,16 @@ class OrderDetailsScreen extends ConsumerWidget {
       overline: order == null ? null : '#${order.id}',
       art: order?.status == OrderStatus.delivered
           ? ZHeroArt(
+              size: 56,
               background: z.surface,
               child: Container(
-                width: 52,
-                height: 52,
+                width: 38,
+                height: 38,
                 decoration: BoxDecoration(color: z.ok, shape: BoxShape.circle),
-                child: Icon(Icons.check_rounded, color: z.onBrand, size: 32),
+                child: Icon(Icons.check_rounded, color: z.onBrand, size: 24),
               ),
             )
-          : const ZHeroArt(icon: Icons.receipt_long_rounded),
+          : const ZHeroArt(icon: Icons.receipt_long_rounded, size: 56),
       trailing: TextButton.icon(
         style: TextButton.styleFrom(
           foregroundColor: z.headerInk,

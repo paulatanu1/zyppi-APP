@@ -88,6 +88,26 @@ void main() {
       expect(find.text('Out for delivery'), findsOneWidget);
       expect(find.text('Fresh mangoes'), findsOneWidget);
       expect(find.text('5 min ago'), findsOneWidget);
+      // Grouped under day labels; the header counts the unread one.
+      expect(find.text('TODAY'), findsOneWidget);
+      expect(find.text('1 new'), findsOneWidget);
+    });
+
+    testWidgets('order updates get an icon per status', (tester) async {
+      await pump(tester, [
+        for (final s in ['delivered', 'cancelled', 'out_for_delivery'])
+          AppNotification(
+            id: s,
+            kind: AppNotificationKind.order,
+            title: s,
+            body: 'b',
+            at: DateTime.now(),
+            data: {'orderId': 'o1', 'status': s},
+          ),
+      ]);
+      expect(find.byIcon(Icons.check_rounded), findsWidgets);
+      expect(find.byIcon(Icons.close_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.pedal_bike_rounded), findsOneWidget);
     });
 
     testWidgets('marks everything read', (tester) async {
@@ -108,6 +128,28 @@ void main() {
       await pump(tester, items, theme: ZyppiTheme.dark);
       expect(find.text('Out for delivery'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('notification times', () {
+    const en = Locale('en', 'UK');
+    final now = DateTime(2026, 12, 23, 22, 0);
+
+    test('rows show the clock time after the first hour', () {
+      // intl puts a narrow no-break space before AM/PM.
+      expect(
+        notificationClock(
+          DateTime(2026, 12, 23, 10, 42),
+          now,
+          en,
+        ).replaceAll('\u202F', ' '),
+        '10:42 AM',
+      );
+    });
+
+    test('older days are labelled by date, with the year if not this one', () {
+      expect(notificationDay(DateTime(2026, 12, 20, 9), now, en), '20 Dec');
+      expect(notificationDay(DateTime(2025, 11, 2, 9), now, en), '2 Nov 2025');
     });
   });
 }

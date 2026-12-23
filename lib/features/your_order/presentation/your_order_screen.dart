@@ -108,7 +108,7 @@ class _YourOrderScreenState extends ConsumerState<YourOrderScreen> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const SizedBox(height: ZSpace.x3),
+            const SizedBox(height: ZSpace.screen),
             SizedBox(
               height: ZSize.touch,
               child: ListView(
@@ -142,7 +142,12 @@ class _YourOrderScreenState extends ConsumerState<YourOrderScreen> {
                       )
                     : ListView.separated(
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: const EdgeInsets.all(ZSpace.screen),
+                        padding: const EdgeInsets.fromLTRB(
+                          ZSpace.screen,
+                          ZSpace.x3,
+                          ZSpace.screen,
+                          ZSpace.screen,
+                        ),
                         itemCount: shown.length,
                         separatorBuilder: (_, _) =>
                             const SizedBox(height: ZSpace.x3),

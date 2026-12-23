@@ -650,5 +650,10 @@
   "requestThisProduct": "ਇਹ ਚੀਜ਼ ਮੰਗਵਾਓ",
   "requestProductDraft": "ਕਿਰਪਾ ਕਰਕੇ ਮੇਰੇ ਸਟੋਰ ਵਿੱਚ “{}” ਰੱਖੋ।",
   "phoneLockedActiveOrder": "ਤੁਹਾਡਾ ਮੌਜੂਦਾ ਆਰਡਰ ਡਿਲੀਵਰ ਹੋਣ ਤੋਂ ਬਾਅਦ ਤੁਸੀਂ ਨੰਬਰ ਬਦਲ ਸਕਦੇ ਹੋ।",
-  "phoneUsedByRiders": "ਤੁਹਾਡੇ ਆਰਡਰਾਂ ਬਾਰੇ ਰਾਈਡਰ ਅਤੇ ਦੁਕਾਨਾਂ ਇਸੇ ਨੰਬਰ 'ਤੇ ਕਾਲ ਕਰਦੇ ਹਨ।"
+  "phoneUsedByRiders": "ਤੁਹਾਡੇ ਆਰਡਰਾਂ ਬਾਰੇ ਰਾਈਡਰ ਅਤੇ ਦੁਕਾਨਾਂ ਇਸੇ ਨੰਬਰ 'ਤੇ ਕਾਲ ਕਰਦੇ ਹਨ।",
+  "pickSpotOnMap": "ਨਕਸ਼ੇ 'ਤੇ ਥਾਂ ਚੁਣੋ",
+  "savedAddressesCount": "ਸੇਵ ਕੀਤੇ ਪਤੇ · {}",
+  "orderAgain": "ਦੁਬਾਰਾ ਆਰਡਰ ਕਰੋ",
+  "moreItems": "+{} ਹੋਰ",
+  "today": "ਅੱਜ"
 }

@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:zippy/core/common_widgets/catalog_image.dart';
 import 'package:zippy/core/domain/order.dart';
 import 'package:zippy/core/domain/order_status.dart';
+import 'package:zippy/core/payments/presentation/payment_options.dart';
 import 'package:zippy/core/theme/zyppi_theme.dart';
 import 'package:zippy/core/widgets/z_commerce.dart';
 import 'package:zippy/core/widgets/z_motion.dart';
@@ -47,15 +48,22 @@ bool isActiveOrder(OrderStatus status) =>
   }
 }
 
-/// docs/screens/light/13-orders.png's order card: status badge and date,
-/// overlapping item photos with total and count, then "Track order" (active)
-/// or Reorder · Order info (delivered). Active orders get a brand border.
+/// docs/screens/light/13-orders.png's order card: status badge and date
+/// (right-aligned), the first item's photo, name × qty ("+N more") and
+/// "N items · payment", the total, then "Track order" (active), Reorder ·
+/// Order info (delivered) or Order again · Order info (cancelled, total
+/// struck through). Active orders get a brand border.
 class YourOrderWidget extends ConsumerWidget {
   final Order order;
 
   const YourOrderWidget({super.key, required this.order});
 
-  static const double _thumb = 40, _overlap = 30;
+  static const double _thumb = 44;
+
+  /// "20 Dec · 10:10 PM" in the app's locale.
+  static String placedLabel(DateTime at, String locale) =>
+      '${DateFormat('d MMM', locale).format(at)} · '
+      '${DateFormat.jm(locale).format(at)}';
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -64,8 +72,9 @@ class YourOrderWidget extends ConsumerWidget {
     final (bg, fg, label) = _badge(context, order.status);
     final itemCount = order.items.fold<int>(0, (sum, i) => sum + i.quantity);
     final isActive = isActiveOrder(order.status);
-    final thumbs = order.items.take(3).toList();
-    final extra = order.items.length - thumbs.length;
+    final isCancelled = order.status == OrderStatus.cancelled;
+    final first = order.items.isEmpty ? null : order.items.first;
+    final moreLines = order.items.length - 1;
 
     // Floating Cards: lifted on a shadow; the active order keeps a brand
     // ring.
@@ -87,10 +96,13 @@ class YourOrderWidget extends ConsumerWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                // Loose Flexibles + spaceBetween: the date sits at the
+                // right edge (Flexible + Expanded split the row in half
+                // and left it floating mid-card); both still ellipsize at
+                // large text sizes.
                 Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    // Flexible + ellipsis: badge and date share the row at
-                    // any text size.
                     Flexible(
                       child: Container(
                         padding: const EdgeInsets.symmetric(
@@ -124,11 +136,12 @@ class YourOrderWidget extends ConsumerWidget {
                       ),
                     ),
                     const SizedBox(width: ZSpace.x2),
-                    Expanded(
+                    Flexible(
                       child: Text(
-                        DateFormat.yMMMd(context.locale.toLanguageTag())
-                            .add_jm()
-                            .format(order.placedAt.toLocal()),
+                        placedLabel(
+                          order.placedAt.toLocal(),
+                          context.locale.toLanguageTag(),
+                        ),
                         textAlign: TextAlign.end,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -140,67 +153,57 @@ class YourOrderWidget extends ConsumerWidget {
                 const SizedBox(height: ZSpace.x3),
                 Row(
                   children: [
-                    SizedBox(
-                      width:
-                          _thumb +
-                          (thumbs.length - 1 + (extra > 0 ? 1 : 0)) * _overlap,
-                      height: _thumb,
-                      child: Stack(
+                    _Thumb(
+                      child: first?.image == null
+                          ? Icon(
+                              Icons.shopping_basket_outlined,
+                              size: 20,
+                              color: z.ink3,
+                            )
+                          : CatalogImage(
+                              image: first!.image,
+                              fit: BoxFit.contain,
+                            ),
+                    ),
+                    const SizedBox(width: ZSpace.x3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (var i = 0; i < thumbs.length; i++)
-                            Positioned(
-                              left: i * _overlap,
-                              child: _Thumb(
-                                child: thumbs[i].image == null
-                                    ? Icon(
-                                        Icons.shopping_basket_outlined,
-                                        size: 18,
-                                        color: z.ink3,
-                                      )
-                                    : CatalogImage(
-                                        image: thumbs[i].image,
-                                        fit: BoxFit.contain,
-                                      ),
-                              ),
+                          if (first != null)
+                            Text(
+                              [
+                                '${first.name} ×${first.quantity}',
+                                if (moreLines > 0)
+                                  'moreItems'.tr(args: ['$moreLines']),
+                              ].join('  '),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.labelLarge!.copyWith(color: z.ink),
                             ),
-                          if (extra > 0)
-                            Positioned(
-                              left: thumbs.length * _overlap,
-                              child: _Thumb(
-                                child: Text(
-                                  '+$extra',
-                                  style: t.labelMedium!.copyWith(
-                                    color: z.ink2,
-                                    fontWeight: FontWeight.w800,
-                                  ),
-                                ),
-                              ),
-                            ),
+                          Text(
+                            [
+                              'itemCount'.plural(itemCount),
+                              if (!isCancelled)
+                                paymentMethodTitle(order.paymentMethod),
+                            ].join(' · '),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: t.bodySmall,
+                          ),
                         ],
                       ),
                     ),
-                    const SizedBox(width: ZSpace.x3),
-                    // Shrinks at large text sizes rather than overflow.
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              Text(
-                                rupees(order.totalPaise),
-                                style: t.titleLarge,
-                              ),
-                              Text(
-                                'itemCount'.plural(itemCount),
-                                style: t.bodySmall,
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    const SizedBox(width: ZSpace.x2),
+                    Text(
+                      rupees(order.totalPaise),
+                      style: isCancelled
+                          ? t.titleLarge!.copyWith(
+                              color: z.ink3,
+                              decoration: TextDecoration.lineThrough,
+                              decorationColor: z.ink3,
+                            )
+                          : t.titleLarge,
                     ),
                   ],
                 ),
@@ -223,14 +226,17 @@ class YourOrderWidget extends ConsumerWidget {
                       ),
                     ),
                   ),
-                ] else if (order.status == OrderStatus.delivered) ...[
+                ] else if (order.status == OrderStatus.delivered ||
+                    isCancelled) ...[
                   const SizedBox(height: ZSpace.x3),
                   Row(
                     children: [
                       Expanded(
                         child: _ActionButton(
                           icon: Icons.replay_rounded,
-                          label: 'reOrder'.tr(),
+                          label: isCancelled
+                              ? 'orderAgain'.tr()
+                              : 'reOrder'.tr(),
                           primary: true,
                           onTap: () => reorder(context, ref, order),
                         ),
@@ -256,7 +262,7 @@ class YourOrderWidget extends ConsumerWidget {
   }
 }
 
-/// Rounded photo square with a surface ring, for the overlapping stack.
+/// Rounded photo square with a surface ring.
 class _Thumb extends StatelessWidget {
   const _Thumb({required this.child});
 
@@ -270,6 +276,7 @@ class _Thumb extends StatelessWidget {
       height: YourOrderWidget._thumb,
       padding: const EdgeInsets.all(ZSpace.x1),
       alignment: Alignment.center,
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: z.surface2,
         borderRadius: ZRadius.all(ZRadius.control),
