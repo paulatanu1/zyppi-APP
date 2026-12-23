@@ -650,5 +650,10 @@
   "requestThisProduct": "এই জিনিসটি চান",
   "requestProductDraft": "অনুগ্রহ করে আমার স্টোরে “{}” রাখুন।",
   "phoneLockedActiveOrder": "আপনার বর্তমান অর্ডার ডেলিভারি হয়ে গেলে নম্বর বদলাতে পারবেন।",
-  "phoneUsedByRiders": "আপনার অর্ডারের ব্যাপারে রাইডার ও দোকান এই নম্বরে ফোন করে।"
+  "phoneUsedByRiders": "আপনার অর্ডারের ব্যাপারে রাইডার ও দোকান এই নম্বরে ফোন করে।",
+  "pickSpotOnMap": "ম্যাপে জায়গা বেছে নিন",
+  "savedAddressesCount": "সেভ করা ঠিকানা · {}",
+  "orderAgain": "আবার অর্ডার করুন",
+  "moreItems": "+আরও {}টি",
+  "today": "আজ"
 }

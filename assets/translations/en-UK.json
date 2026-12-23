@@ -650,5 +650,10 @@
   "requestThisProduct": "Request this product",
   "requestProductDraft": "Please stock “{}” in my store.",
   "phoneLockedActiveOrder": "You can change your number once your current order is delivered.",
-  "phoneUsedByRiders": "Riders and shops call this number about your orders."
+  "phoneUsedByRiders": "Riders and shops call this number about your orders.",
+  "pickSpotOnMap": "Pick a spot on the map",
+  "savedAddressesCount": "Saved addresses · {}",
+  "orderAgain": "Order again",
+  "moreItems": "+{} more",
+  "today": "Today"
 }

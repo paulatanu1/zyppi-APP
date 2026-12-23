@@ -24,7 +24,11 @@ class ZHero extends StatelessWidget {
     this.showBack = true,
     this.onBack,
     this.bottomPadding = 44,
+    this.compact = false,
   });
+
+  /// [bottomPadding] of the compact band.
+  static const double compactBottomPadding = 22;
 
   final String title;
   final String? subtitle, overline;
@@ -44,6 +48,11 @@ class ZHero extends StatelessWidget {
 
   /// Space under the content; [ZThemePage] overlaps the first card by 22.
   final double bottomPadding;
+
+  /// The shorter band of [ZHeroScaffold] and SettingsScaffold (list
+  /// screens): smaller blobs, so they stay clear of the art tile, and the
+  /// art centred on the title block.
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -65,7 +74,7 @@ class ZHero extends StatelessWidget {
         clipBehavior: Clip.antiAlias,
         child: Stack(
           children: [
-            const Positioned.fill(child: _HeroBlobs()),
+            Positioned.fill(child: _HeroBlobs(compact: compact)),
             Padding(
               padding: EdgeInsets.fromLTRB(
                 ZSpace.screen,
@@ -94,7 +103,9 @@ class ZHero extends StatelessWidget {
                     ),
                   const SizedBox(height: ZSpace.x3),
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
+                    crossAxisAlignment: compact
+                        ? CrossAxisAlignment.center
+                        : CrossAxisAlignment.end,
                     children: [
                       Expanded(
                         child: Column(
@@ -161,7 +172,9 @@ class ZHero extends StatelessWidget {
 /// Two soft circles drifting inside the hero (still when animations are
 /// off).
 class _HeroBlobs extends StatefulWidget {
-  const _HeroBlobs();
+  const _HeroBlobs({this.compact = false});
+
+  final bool compact;
 
   @override
   State<_HeroBlobs> createState() => _HeroBlobsState();
@@ -203,18 +216,21 @@ class _HeroBlobsState extends State<_HeroBlobs>
           animation: _c,
           builder: (context, _) {
             final v = Curves.easeInOut.transform(_c.value);
+            // Compact: up in the corner, clear of the art tile and pill.
+            final big = widget.compact ? 170.0 : 200.0;
+            final small = widget.compact ? 120.0 : 140.0;
             return Stack(
               clipBehavior: Clip.none,
               children: [
                 Positioned(
-                  right: -70 + 18 * v,
-                  top: -60 + 14 * v,
-                  child: _circle(200, blob),
+                  right: (widget.compact ? -80 : -70) + 18 * v,
+                  top: (widget.compact ? -95 : -60) + 14 * v,
+                  child: _circle(big, blob),
                 ),
                 Positioned(
-                  left: -50 + 12 * (1 - v),
-                  bottom: -60 + 10 * (1 - v),
-                  child: _circle(140, blob.withValues(alpha: blob.a * .75)),
+                  left: (widget.compact ? -60 : -50) + 12 * (1 - v),
+                  bottom: (widget.compact ? -75 : -60) + 10 * (1 - v),
+                  child: _circle(small, blob.withValues(alpha: blob.a * .75)),
                 ),
               ],
             );
@@ -232,9 +248,19 @@ class _HeroBlobsState extends State<_HeroBlobs>
   );
 }
 
-/// 76×76 translucent tile with a white icon (or [child]), bobbing gently.
+/// 76×76 (or [size]) translucent tile with a white icon (or [child]),
+/// bobbing gently.
 class ZHeroArt extends StatelessWidget {
-  const ZHeroArt({super.key, this.icon, this.child, this.background});
+  const ZHeroArt({
+    super.key,
+    this.icon,
+    this.child,
+    this.background,
+    this.size = 76,
+  });
+
+  /// 56 in the compact band.
+  final double size;
 
   final IconData? icon;
   final Widget? child;
@@ -250,17 +276,17 @@ class ZHeroArt extends StatelessWidget {
         kind: ZLoopKind.bob,
         repeats: 3,
         child: Container(
-          width: 76,
-          height: 76,
+          width: size,
+          height: size,
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: background ?? z.headerInk.withValues(alpha: .14),
-            borderRadius: ZRadius.all(24),
+            borderRadius: ZRadius.all(size * 24 / 76),
             border: background == null
                 ? Border.all(color: z.headerInk.withValues(alpha: .24))
                 : null,
           ),
-          child: child ?? Icon(icon, size: 34, color: z.headerInk),
+          child: child ?? Icon(icon, size: size * .45, color: z.headerInk),
         ),
       ),
     );
@@ -472,8 +498,10 @@ class ZPageCard extends StatelessWidget {
 }
 
 /// Like [ZThemePage] for screens that bring their own scrolling [body]
-/// (a ListView, an async `when`, a RefreshIndicator): the [ZHero] stays
-/// put and the body rides 22 pt up over its rounded edge on the lilac page.
+/// (a ListView, an async `when`, a RefreshIndicator): a compact [ZHero]
+/// stays put and the body starts under it on the lilac page. The body
+/// never rides up over the band: scrolled rows used to slide into it and
+/// get cut off. Bodies bring their own top gap (usually [ZSpace.screen]).
 class ZHeroScaffold extends StatelessWidget {
   const ZHeroScaffold({
     super.key,
@@ -516,16 +544,15 @@ class ZHeroScaffold extends StatelessWidget {
             trailing: trailing,
             bottom: heroBottom,
             onBack: onBack,
-            art: art ?? (icon == null ? null : ZHeroArt(icon: icon)),
+            compact: true,
+            bottomPadding: ZHero.compactBottomPadding,
+            art: art ?? (icon == null ? null : ZHeroArt(icon: icon, size: 56)),
           ),
           Expanded(
-            child: Transform.translate(
-              offset: const Offset(0, -22),
-              child: MediaQuery.removePadding(
-                context: context,
-                removeTop: true,
-                child: body,
-              ),
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: true,
+              child: body,
             ),
           ),
         ],
