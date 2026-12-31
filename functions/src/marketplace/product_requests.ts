@@ -20,6 +20,7 @@ import { listOnApproval } from "./listings";
 import { SELLERS } from "./model";
 import { notifySeller } from "./seller_notify";
 import { requireSeller } from "./sellers";
+import { rateLimit } from "../shared/rate_limit";
 
 /**
  * Sellers add or edit products through requests catalog staff review
@@ -145,6 +146,7 @@ export function readProductRequest(raw: Record<string, unknown>, sellerId: strin
 /** Request: {productId?, name, description, categoryId, subcategoryId?, suggestedSubcategory?, imageUrl?, variants: [{id?, label, mrpPaise}]}. */
 export const sellerSubmitProduct = onCall(async (request) => {
   const me = await requireSeller(request);
+  rateLimit("sellerSubmitProduct", me.uid);
   const { input, problems } = readProductRequest(request.data ?? {}, me.sellerId);
   const catProblem = categoryProblem(await loadCategories(), input.product.categoryId, input.product.subcategoryId);
   if (catProblem) problems.push(catProblem);

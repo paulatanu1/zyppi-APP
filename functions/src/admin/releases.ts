@@ -453,6 +453,8 @@ export const adminPublishRelease = onCall(async (request) => {
 export interface SweepResult {
   riders: number;
   sellers: number;
+  /** Old seller devices forgotten (audit R-2): they stop getting new-order rings. */
+  sellerDevices: number;
   /** Old riders left online: holding an order / return, or a pending offer. */
   skippedActive: number;
   /** Partners whose update failed (the sweep carries on). */
@@ -507,7 +509,7 @@ async function forEachPage(query: FirebaseFirestore.Query, deps: SweepDeps, each
   return true;
 }
 
-export const emptySweep = (): SweepResult => ({ riders: 0, sellers: 0, skippedActive: 0, failed: 0, truncated: false });
+export const emptySweep = (): SweepResult => ({ riders: 0, sellers: 0, sellerDevices: 0, skippedActive: 0, failed: 0, truncated: false });
 
 /**
  * Sets offline every online partner of `app` whose recorded build is
@@ -520,7 +522,11 @@ export const emptySweep = (): SweepResult => ({ riders: 0, sellers: 0, skippedAc
  * - sellers (`isOnline == true`) by the highest `appVersionCode` among the
  *   shop's devices (sellerRegisterDevice), through setShopOnline. Shops
  *   with open orders are swept too: accept, reject and packing stay
- *   exempt from the gate, and offline only stops new orders.
+ *   exempt from the gate, and offline only stops new orders. Each old
+ *   device (missing or low `appVersionCode`) is also forgotten, so an old
+ *   staff phone in a shop whose owner has updated stops ringing (audit
+ *   R-2); it can't register again until it updates (sellerRegisterDevice
+ *   is gated).
  * One partner failing is counted (failed) and the rest carry on. Counts
  * go into `result` as they happen, so a caller sees them even if a page
  * read throws. Reads only online partners (plus devices of online
@@ -559,7 +565,10 @@ export async function sweepOldPartners(
       deps,
       guarded(async (s) => {
         const devices = await s.ref.collection("devices").select("appVersionCode").get();
-        if (devices.docs.some((d) => isCurrent(d.get("appVersionCode"), min))) return;
+        const old = devices.docs.filter((d) => !isCurrent(d.get("appVersionCode"), min));
+        await Promise.all(old.map((d) => d.ref.delete()));
+        result.sellerDevices += old.length;
+        if (old.length < devices.size) return;
         await setShopOnline(s.ref, false, actor.uid);
         result.sellers++;
       }),

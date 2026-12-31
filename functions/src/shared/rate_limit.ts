@@ -30,6 +30,23 @@ export const LIMITS = {
   logSearch: 60,
   sellerLookupBarcode: 20,
   sellerReportIssue: 5,
+  // Seller callables that change data (audit R-1): per login, so a script
+  // with a seller session can't hammer them while App Check is only
+  // monitored (the website APK can't pass default Play Integrity yet).
+  // Sized well above a busy shop's real use.
+  sellerSaveListing: 60,
+  sellerAdjustStock: 60,
+  sellerAcceptOrder: 30,
+  sellerMarkReady: 30,
+  storeConfirmPickup: 20,
+  sellerRejectOrder: 10,
+  sellerItemsMissing: 10,
+  sellerSubmitProduct: 10,
+  sellerRegisterDevice: 20,
+  sellerSetOnline: 10,
+  sellerRemoveStaff: 10,
+  sellerAddStaff: 5,
+  sellerRequestPayout: 3,
   rateOrder: 10,
   listCoupons: 30,
   joinAreaWaitlist: 5,

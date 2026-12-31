@@ -8,6 +8,7 @@ import { openPeriod, readPlan as readPlanTx } from "./periods";
 import { requireUid } from "../shared/callable";
 import { auth, db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
+import { rateLimit } from "../shared/rate_limit";
 import {
   SELLERS,
   SELLER_EDITABLE,
@@ -326,6 +327,7 @@ export async function requireSeller(
 export const sellerSetOnline = onCall(async (request) => {
   // Going offline stops new work: allowed during maintenance and on old builds.
   const me = await requireSeller(request, undefined, { finishesJob: request.data?.online !== true });
+  rateLimit("sellerSetOnline", me.uid);
   const online = request.data?.online === true;
   await setShopOnline(me.seller.ref, online, me.uid);
   return { online };
@@ -359,6 +361,7 @@ export async function findLogin(rawInput: unknown) {
  */
 export const sellerAddStaff = onCall(async (request) => {
   const me = await requireSeller(request, ["owner"]);
+  rateLimit("sellerAddStaff", me.uid);
   const { user } = await findLogin(request.data?.email ?? request.data?.phone);
   if (!user) throw new HttpsError("not-found", "Ask them to sign in to the Zyppi Seller app once first");
   if (user.uid === me.uid) throw new HttpsError("invalid-argument", "That's you");
@@ -390,6 +393,7 @@ export async function deleteLoginDevices(sellerId: string, uid: string): Promise
 export const sellerRemoveStaff = onCall(async (request) => {
   // Removing a login only takes access away: never gated.
   const me = await requireSeller(request, ["owner"], FINISHES_JOB);
+  rateLimit("sellerRemoveStaff", me.uid);
   const uid = typeof request.data?.uid === "string" ? request.data.uid : "";
   const ref = db.collection(SELLER_USERS).doc(uid);
   const member = await ref.get();

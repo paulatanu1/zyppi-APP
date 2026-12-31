@@ -14,6 +14,7 @@ import { PERIODS, openPeriod, readPlan } from "./periods";
 import { notifySeller } from "./seller_notify";
 import { requireSeller } from "./sellers";
 import { lineAmounts, opsRef, sellerTotalsOf } from "../orders/ops";
+import { rateLimit } from "../shared/rate_limit";
 import {
   type Period,
   type SettlementConfig,
@@ -209,6 +210,7 @@ function payFees(tx: Transaction, periods: (Period & { ref: DocumentReference })
 /** Seller app → "Request payout" (owner). Dues come off first. */
 export const sellerRequestPayout = onCall(async (request) => {
   const me = await requireSeller(request, ["owner"]);
+  rateLimit("sellerRequestPayout", me.uid);
   const ref = db.collection(SELLERS).doc(me.sellerId);
   return db.runTransaction(async (tx) => {
     const [cfg, s, open] = [

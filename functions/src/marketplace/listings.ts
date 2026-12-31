@@ -25,6 +25,7 @@ import {
 } from "./pricing";
 import { sellerInboxRow } from "./seller_notify";
 import { requireSeller, sellerStoreId } from "./sellers";
+import { rateLimit } from "../shared/rate_limit";
 
 /**
  * Listings: one per (seller, area, variant), holding the money fields
@@ -186,6 +187,7 @@ const idOf = (v: unknown, field: string) => {
  */
 export const sellerSaveListing = onCall(async (request) => {
   const me = await requireSeller(request);
+  rateLimit("sellerSaveListing", me.uid);
   const d = request.data ?? {};
   const model = me.seller.get("model") as ListingModel;
   const areaId = me.seller.get("serviceAreaId") as string;
@@ -286,6 +288,7 @@ export const adminSaveListing = onCall(async (request) =>
  */
 export const sellerAdjustStock = onCall(async (request) => {
   const me = await requireSeller(request);
+  rateLimit("sellerAdjustStock", me.uid);
   if (me.seller.get("fulfilment") !== "seller_shop") {
     throw new HttpsError("failed-precondition", "Zyppi counts the stock you supply to its store");
   }
