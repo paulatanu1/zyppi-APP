@@ -10,7 +10,7 @@ import { completePickup, event } from "../dispatch/delivery";
 import { MAX_CODE_ATTEMPTS } from "../dispatch/model";
 import { PICKUP_CODES, type PickupStop, sellerOnlyOrderReady } from "../dispatch/pickups";
 import { writeAudit } from "../shared/audit";
-import { FINISHES_JOB, versionCodeOf } from "../shared/app_version";
+import { FINISHES_JOB, requireCurrentBuild, versionCodeOf } from "../shared/app_version";
 import { db } from "../shared/firebase";
 import { type Actor, requireRole } from "../shared/roles";
 import { MARKETPLACE_CONFIG_DOC, SELLERS } from "./model";
@@ -53,6 +53,7 @@ export function myStops(pickups: Stops, sellerId: string): string[] {
 export const sellerAcceptOrder = onCall(async (request) => {
   // Already routed to this shop: never gated (amendment (b)).
   const me = await requireSeller(request, undefined, FINISHES_JOB);
+  rateLimit("sellerAcceptOrder", me.uid);
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
   const res = await db.runTransaction(async (tx) => {
     const order = await tx.get(ref);
@@ -92,6 +93,7 @@ export const SELLER_CANCEL_ACTOR: Actor = { uid: "system:seller", role: "ops", e
 export const sellerRejectOrder = onCall({ secrets: PAYU_SECRETS }, async (request) => {
   // Already routed to this shop: never gated (amendment (b)).
   const me = await requireSeller(request, undefined, FINISHES_JOB);
+  rateLimit("sellerRejectOrder", me.uid);
   const orderId = orderIdOf(request.data?.orderId);
   const reason = request.data?.reason;
   if (!(SELLER_REJECT_REASONS as readonly unknown[]).includes(reason)) throw new HttpsError("invalid-argument", "Pick a reason");
@@ -139,6 +141,7 @@ export const sellerRejectOrder = onCall({ secrets: PAYU_SECRETS }, async (reques
  */
 export const sellerItemsMissing = onCall({ secrets: PAYU_SECRETS }, async (request) => {
   const me = await requireSeller(request, undefined, FINISHES_JOB);
+  rateLimit("sellerItemsMissing", me.uid);
   const orderId = orderIdOf(request.data?.orderId);
   const raw = Array.isArray(request.data?.lines) ? (request.data.lines as unknown[]).slice(0, 50) : [];
   const keys = new Set<string>();
@@ -202,6 +205,7 @@ export const sellerItemsMissing = onCall({ secrets: PAYU_SECRETS }, async (reque
  */
 export const sellerMarkReady = onCall(async (request) => {
   const me = await requireSeller(request, undefined, FINISHES_JOB);
+  rateLimit("sellerMarkReady", me.uid);
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
   const res = await db.runTransaction(async (tx) => {
     const order = await tx.get(ref);
@@ -234,6 +238,7 @@ export const sellerMarkReady = onCall(async (request) => {
  */
 export const storeConfirmPickup = onCall(async (request) => {
   const me = await requireSeller(request, undefined, FINISHES_JOB);
+  rateLimit("storeConfirmPickup", me.uid);
   const code = typeof request.data?.code === "string" ? request.data.code.trim() : "";
   if (!/^\d{4}$/.test(code)) throw new HttpsError("invalid-argument", "WRONG_CODE");
   const ref = db.collection(ORDERS).doc(orderIdOf(request.data?.orderId));
@@ -330,9 +335,14 @@ export function devicesToEvict<T extends { id: string; at: { toMillis(): number 
  * Request: {token, platform?, _vc?}. One doc per device, keyed by a hash of
  * the FCM token. `appVersionCode` (the build, from `_vc`) is the version
  * census for website releases (null from builds before Batch 6S).
+ * Version-gated (audit R-2): a build below the minimum can't sign up for
+ * new-order rings, so an outdated phone stops getting work once enforcement
+ * is on. Not maintenance-gated: phones must still register during it.
  */
 export const sellerRegisterDevice = onCall(async (request) => {
   const me = await requireSeller(request, undefined, FINISHES_JOB);
+  await requireCurrentBuild(request, "seller");
+  rateLimit("sellerRegisterDevice", me.uid);
   const token = typeof request.data?.token === "string" ? request.data.token.trim() : "";
   if (token.length < 20 || token.length > 4096) throw new HttpsError("invalid-argument", "Invalid token");
   const id = createHash("sha256").update(token).digest("hex").slice(0, 40);

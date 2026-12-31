@@ -233,3 +233,14 @@ export async function requirePartnerAccess(
 
 /** For callables that finish held work (see PartnerGate). */
 export const FINISHES_JOB: PartnerGate = Object.freeze({ finishesJob: true });
+
+/**
+ * The version half of the gate only, failing open like
+ * requirePartnerAccess: for calls that must keep working during partner
+ * maintenance but not on builds below the minimum (sellerRegisterDevice,
+ * audit R-2: an outdated phone can't sign up for new-order rings).
+ */
+export async function requireCurrentBuild(request: Pick<CallableRequest, "data">, app: PartnerApp): Promise<void> {
+  const releases = await failedOpen("appReleases", gateReaders.releases);
+  if (releases) assertMinVersion(releases.value, request, app);
+}

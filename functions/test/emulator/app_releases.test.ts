@@ -268,9 +268,10 @@ describe("device registration version census", () => {
     expect(r.appVersionCode).toBe(21);
   });
 
-  it("registration is exempt from the gate even with enforce on", async () => {
+  it("seller registration is version-gated with enforce on (audit R-2); rider's stays exempt", async () => {
     await seedReleases({ seller: true, rider: true });
-    await expect(run(sellerRegisterDevice, OWNER, { token: "c".repeat(30) })).resolves.toEqual({ ok: true });
+    await expect(run(sellerRegisterDevice, OWNER, { token: "c".repeat(30) })).rejects.toThrow("UPGRADE_REQUIRED");
+    await expect(run(sellerRegisterDevice, OWNER, { token: "c".repeat(30), _vc: 9999 })).resolves.toEqual({ ok: true });
     await expect(run(riderRegisterDevice, RIDER, { token: "tok-2" })).resolves.toEqual({ ok: true });
   });
 });
@@ -417,7 +418,7 @@ describe("offline sweep when enforce is switched on (Amendment (c))", () => {
     await rider("r-ret", 5, { activeReturnId: "ret-1" });
     await db.doc("riders/r-off").set({ status: "approved", appVersionCode: 5, presence: { online: false, offlineReason: "rider" } });
     const res = await setServerEnforce(boss, { app: "rider", on: true });
-    expect(res.swept).toEqual({ riders: 2, sellers: 0, skippedActive: 2, failed: 0, truncated: false });
+    expect(res.swept).toEqual({ riders: 2, sellers: 0, sellerDevices: 0, skippedActive: 2, failed: 0, truncated: false });
     expect(res.rerunAfterMs).toBe(60_000);
     for (const id of ["r-old", "r-none"]) {
       const p = (await riderDoc(id)).presence;
@@ -459,12 +460,17 @@ describe("offline sweep when enforce is switched on (Amendment (c))", () => {
     await shop("shop-none", true, []);
     await shop("shop-off", false, [1]);
     const res = await setServerEnforce(boss, { app: "seller", on: true });
-    expect(res.swept).toEqual({ riders: 0, sellers: 2, skippedActive: 0, failed: 0, truncated: false });
+    expect(res.swept).toEqual({ riders: 0, sellers: 2, sellerDevices: 3, skippedActive: 0, failed: 0, truncated: false });
     const get = async (id: string) => (await db.doc(`sellers/${id}`).get()).data()!;
     expect(await get("shop-old")).toMatchObject({ isOnline: false, onlineChangedBy: "boss" });
     expect((await get("shop-none")).isOnline).toBe(false);
     expect((await get("shop-mixed")).isOnline).toBe(true);
     expect((await get("shop-off")).onlineChangedBy).toBeUndefined();
+    // Old devices are forgotten (audit R-2): the mixed shop keeps only its current phone.
+    const ids = async (id: string) => (await db.collection(`sellers/${id}/devices`).get()).docs.map((d) => d.id);
+    expect(await ids("shop-mixed")).toEqual(["d1"]);
+    expect(await ids("shop-old")).toEqual([]);
+    expect(await ids("shop-off")).toEqual(["d0"]);
     // Riders are untouched by a seller switch.
     expect((await riderDoc(RIDER)).presence.online).toBe(true);
   });
@@ -511,7 +517,7 @@ describe("offline sweep when enforce is switched on (Amendment (c))", () => {
       // shop-b disappears after the page read: its update fails (NOT_FOUND).
       afterPageRead: () => db.doc("sellers/shop-b").delete(),
     });
-    expect(res.swept).toEqual({ riders: 0, sellers: 2, skippedActive: 0, failed: 1, truncated: false });
+    expect(res.swept).toEqual({ riders: 0, sellers: 2, sellerDevices: 0, skippedActive: 0, failed: 1, truncated: false });
     expect((await db.doc("sellers/shop-a").get()).get("isOnline")).toBe(false);
     expect((await db.doc("sellers/shop-c").get()).get("isOnline")).toBe(false);
     const audit = await db.collection("auditLogs").where("action", "==", "release.serverEnforce").get();
