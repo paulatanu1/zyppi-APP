@@ -1,15 +1,19 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RulesTestEnvironment, assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
+import { doc, setDoc } from "firebase/firestore";
 import { deleteObject, getMetadata, ref, updateMetadata, uploadBytes } from "firebase/storage";
 import { afterAll, beforeAll, describe, it } from "vitest";
 
-// Needs the Storage emulator, which `npm test` doesn't start. Run with:
-//   firebase emulators:exec --only storage --project demo-zyppi \
-//     "npx vitest run test/emulator/storage_rules.test.ts"
+// Needs the Storage and Firestore emulators (the seller folders read the
+// seller doc: cross-service rules, audit R-5). Run with:
+//   npm run test:storage
+// The project id matches that script's --project: the Storage emulator
+// looks the seller doc up in its own project's Firestore.
 const host = process.env.FIREBASE_STORAGE_EMULATOR_HOST;
+const fsHost = process.env.FIRESTORE_EMULATOR_HOST;
 
-describe.skipIf(!host)("storage.rules KYC folders and releases", () => {
+describe.skipIf(!host || !fsHost)("storage.rules KYC folders and releases", () => {
   let env: RulesTestEnvironment;
   const jpg = new Uint8Array([0xff, 0xd8, 0xff]);
   const meta = { contentType: "image/jpeg" };
@@ -18,11 +22,21 @@ describe.skipIf(!host)("storage.rules KYC folders and releases", () => {
 
   beforeAll(async () => {
     const [h, port] = host!.split(":");
+    const [fh, fport] = fsHost!.split(":");
     env = await initializeTestEnvironment({
-      projectId: "demo-zyppi-storage",
+      projectId: "demo-zyppi",
       storage: { rules: readFileSync(join(__dirname, "..", "..", "..", "storage.rules"), "utf8"), host: h, port: Number(port) },
+      firestore: { rules: readFileSync(join(__dirname, "..", "..", "..", "firestore.rules"), "utf8"), host: fh, port: Number(fport) },
     });
+    // shop1 is applying (draft); s1 is an approved shop.
+    await sellerStatus("shop1", "draft");
+    await sellerStatus("s1", "approved");
   });
+
+  const sellerStatus = (id: string, status: string) =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `sellers/${id}`), { status });
+    });
   afterAll(() => env?.cleanup());
 
   it("takes the seller app's KYC files, named as it names them", async () => {
@@ -123,5 +137,36 @@ describe.skipIf(!host)("storage.rules KYC folders and releases", () => {
     await assertFails(uploadBytes(ref(shop, "sellers/s1/products/1732262400002.gif"), jpg, { contentType: "image/gif" }));
     await assertFails(uploadBytes(ref(shop, "sellers/s2/products/1732262400003.jpg"), jpg, meta));
     await assertSucceeds(getMetadata(ref(env.unauthenticatedContext().storage(), "sellers/s1/products/1732262400000.jpg")));
+  });
+
+  // Audit R-5.
+  it("refuses SVG and other image types in seller folders", async () => {
+    const svg = { contentType: "image/svg+xml" };
+    await assertFails(uploadBytes(ref(user("shop1"), "sellers/shop1/kyc/selfie-1732262400010.png"), jpg, svg));
+    await assertFails(uploadBytes(ref(user("shop1"), "sellers/shop1/kyc/selfie-1732262400011.jpg"), jpg, { contentType: "image/gif" }));
+    await assertSucceeds(uploadBytes(ref(user("shop1"), "sellers/shop1/kyc/gstCertificate-1732262400012.pdf"), jpg, { contentType: "application/pdf" }));
+    const shop = env.authenticatedContext("owner-s1", { sellerId: "s1", firebase: { sign_in_provider: "password" } }).storage();
+    await assertFails(uploadBytes(ref(shop, "sellers/s1/products/1732262400013.png"), jpg, svg));
+  });
+
+  it("takes KYC files only while the application can still be changed", async () => {
+    // Never applied (no seller doc): e.g. a customer login.
+    await assertFails(uploadBytes(ref(user("cust9"), "sellers/cust9/kyc/selfie-1732262400020.jpg"), jpg, meta));
+    for (const status of ["changes_requested", "rejected", "deleted"]) {
+      await sellerStatus("shop2", status);
+      await assertSucceeds(uploadBytes(ref(user("shop2"), `sellers/shop2/kyc/selfie-17322624000${status.length}1.jpg`), jpg, meta));
+    }
+    for (const status of ["applied", "approved", "suspended"]) {
+      await sellerStatus("shop2", status);
+      await assertFails(uploadBytes(ref(user("shop2"), "sellers/shop2/kyc/selfie-1732262400030.jpg"), jpg, meta));
+    }
+  });
+
+  it("takes product photos only from an approved shop", async () => {
+    await sellerStatus("s3", "suspended");
+    const s3 = env.authenticatedContext("owner-s3", { sellerId: "s3", firebase: { sign_in_provider: "password" } }).storage();
+    await assertFails(uploadBytes(ref(s3, "sellers/s3/products/1732262400040.jpg"), jpg, meta));
+    await sellerStatus("s3", "approved");
+    await assertSucceeds(uploadBytes(ref(s3, "sellers/s3/products/1732262400041.jpg"), jpg, meta));
   });
 });

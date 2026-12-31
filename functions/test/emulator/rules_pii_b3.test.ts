@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { RulesTestEnvironment, assertFails, assertSucceeds, initializeTestEnvironment } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, setDoc } from "firebase/firestore";
 import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
 let env: RulesTestEnvironment;
@@ -27,6 +27,10 @@ beforeEach(async () => {
     await setDoc(doc(db, "sellers/shop1"), { shopName: "Shop" });
     await setDoc(doc(db, "sellers/shop1/private/owner"), { pan: "ABCDE1234F" });
     await setDoc(doc(db, "sellers/shop1/private/payout"), { upiId: "shop@upi" });
+    await setDoc(doc(db, "sellers/shop1/orders/o1"), { customer: { firstName: "Alice", phone: "+919800000000" } });
+    await setDoc(doc(db, "sellers/shop1/earnings/e1"), { amountPaise: 100 });
+    await setDoc(doc(db, "sellerUsers/shop1"), { sellerId: "shop1", role: "owner" });
+    await setDoc(doc(db, "sellerUsers/st1"), { sellerId: "shop1", role: "staff" });
   });
 });
 
@@ -81,5 +85,39 @@ describe("Batch 3: sellers/{id}/private split", () => {
     await assertFails(getDoc(doc(role("ops"), payout)));
     await assertFails(getDoc(doc(role("support"), payout)));
     await assertFails(getDoc(doc(as("st1", { sellerId: "shop1", sellerRole: "staff" }), payout)));
+  });
+});
+
+describe("Audit R-3: sellers/{id}/orders read via sellerUsers, not only the claim", () => {
+  const order = "sellers/shop1/orders/o1";
+  const staff = () => as("st1", { sellerId: "shop1", sellerRole: "staff" });
+
+  it("the owner, a current staff login, ops and finance read the projection", async () => {
+    await assertSucceeds(getDoc(doc(as("shop1"), order)));
+    await assertSucceeds(getDoc(doc(staff(), order)));
+    await assertSucceeds(getDocs(query(collection(staff(), "sellers/shop1/orders"), limit(100))));
+    await assertSucceeds(getDoc(doc(role("ops"), order)));
+    await assertSucceeds(getDoc(doc(role("finance"), order)));
+  });
+
+  it("a removed staff login whose token still carries the claim is refused at once", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await deleteDoc(doc(ctx.firestore(), "sellerUsers/st1"));
+    });
+    await assertFails(getDoc(doc(staff(), order)));
+    await assertFails(getDocs(query(collection(staff(), "sellers/shop1/orders"), limit(100))));
+    // Other shop data still follows the claim (unchanged by R-3).
+    await assertSucceeds(getDoc(doc(staff(), "sellers/shop1/earnings/e1")));
+  });
+
+  it("other shops' logins, support and customers are refused", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "sellerUsers/x1"), { sellerId: "shop2", role: "owner" });
+    });
+    await assertFails(getDoc(doc(as("x1", { sellerId: "shop2", sellerRole: "owner" }), order)));
+    // A forged claim with no sellerUsers row.
+    await assertFails(getDoc(doc(as("x2", { sellerId: "shop1", sellerRole: "staff" }), order)));
+    await assertFails(getDoc(doc(role("support"), order)));
+    await assertFails(getDoc(doc(as("alice"), order)));
   });
 });

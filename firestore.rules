@@ -756,8 +756,20 @@ service cloud.firestore {
       }
       // Ledger, payouts and subscription periods (Phase 7 M3), inbox.
       match /{sub}/{id} {
-        allow read: if sub in ['earnings', 'payouts', 'subscriptions', 'inbox', 'devices', 'consents', 'orders', 'feePayments']
+        allow read: if sub in ['earnings', 'payouts', 'subscriptions', 'inbox', 'devices', 'consents', 'feePayments']
           && (sellerMember(sellerId) || hasRole(['ops', 'finance']));
+        allow write: if false;
+      }
+      // Order projections hold the customer's first name and phone (accept
+      // to pickup). Audit R-3: membership is read from sellerUsers, not only
+      // the sellerId claim, so a removed staff login loses access at once
+      // instead of when its ID token expires (up to an hour). The owner's
+      // uid is the shop id. Not in the {sub} list above: rules OR together.
+      match /orders/{id} {
+        allow read: if hasRole(['ops', 'finance'])
+          || (signedIn()
+              && (request.auth.uid == sellerId
+                  || get(/databases/$(database)/documents/sellerUsers/$(request.auth.uid)).data.get('sellerId', '') == sellerId));
         allow write: if false;
       }
     }

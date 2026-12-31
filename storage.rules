@@ -10,6 +10,17 @@ service firebase.storage {
     function notGuest() {
       return request.auth.token.firebase.sign_in_provider != 'anonymous';
     }
+    // The seller doc (cross-service rule: one Firestore read per upload).
+    function sellerDoc(sellerId) {
+      return firestore.get(/databases/(default)/documents/sellers/$(sellerId));
+    }
+    // An application the seller can still change (SELLER_EDITABLE in
+    // functions/src/marketplace/model.ts). The first step saves a draft
+    // before the photos step, so a login that never applied has no doc.
+    function sellerCanEditApplication(sellerId) {
+      return firestore.exists(/databases/(default)/documents/sellers/$(sellerId))
+        && sellerDoc(sellerId).data.get('status', '') in ['draft', 'changes_requested', 'rejected', 'deleted'];
+    }
 
     function catalogStaff() {
       return request.auth != null
@@ -79,8 +90,9 @@ service firebase.storage {
         && resource == null
         && file.matches('^(selfie|shopPhoto[1-3]|fssaiCertificate|gstCertificate|signature)-[0-9]+[.](jpg|jpeg|png|pdf)$')
         && request.resource.size < 5 * 1024 * 1024
-        && (request.resource.contentType.matches('image/.*')
-            || request.resource.contentType == 'application/pdf');
+        // Audit R-5: no SVG or other image types; only while applying.
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'application/pdf']
+        && sellerCanEditApplication(sellerId);
       allow update: if false;
       allow delete: if false;
     }
@@ -97,7 +109,9 @@ service firebase.storage {
         && resource == null
         && file.matches('^[0-9]{10,16}[.](jpg|jpeg|png|webp)$')
         && request.resource.size < 3 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        // Audit R-5: public files, so never SVG; and only an approved shop.
+        && request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp']
+        && sellerDoc(sellerId).data.get('status', '') == 'approved';
       allow update: if false;
       allow delete: if false;
     }
